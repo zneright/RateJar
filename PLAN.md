@@ -1,0 +1,171 @@
+# RateJar — Build Plan
+
+Hackathon: **Stellar Hacks: Full Orbit** (Protocol 30 "Bell")
+Deadline: **Dec 29, 2026 12:00 PM UTC-8** (Dec 30, 4:00 AM PHT)
+
+Progress is tracked with checkboxes below. Each finished phase gets `[x]` and a short completion note.
+
+---
+
+## 1. Product overview
+
+**Pitch:** An automated target-rate remittance (*padala*) vault on Stellar. It locks Testnet USDC, validates `USD/PHP` through a fail-closed multi-source oracle guard, and splits funds automatically into household budget jars (`Groceries`, `Tuition`, `Utilities`, `Emergency`) using Protocol 30 `W...` muxed contract addresses. It adds client-side encrypted receipts (family uploads and single-use merchant QR uploads), one-time family override requests, and Travel-Rule-ready settlement attestation hashes.
+
+### Full Orbit '26 Mixtape tracks
+
+1. **Protocol 30 `CAP-84`** (`W...` muxed contract addresses): one vault, a unique `W...` slot per household jar.
+2. **Protocol 30 `CAP-88`** (millisecond close times): oracle staleness, order deadlines, 48-hour override expiries.
+3. **`smart-account-kit` v0.8.0 + WebAuthn passkeys + OpenZeppelin Relayer Channels**: seedless login, gasless claims, capped `spending-limit-policy`, 2-of-2 `threshold-policy` emergency co-signing.
+4. **Multi-oracle SEP-40 price guard**: Reflector Testnet Fiat + Ed25519-signed secondary FX relay (median, staleness, deviation, max jump, execution price floor).
+5. *Optional stretch (Phase 5 only if core is rock-solid):* Protocol 30 `CAP-87` (`ML-DSA-65` via `@noble/post-quantum`), strictly for `emergency_freeze` / `set_jar_recipient`.
+6. *Optional bonus (Phase 6):* `stellar-registry-cli` publish to the `unverified/` hackathon channel.
+
+### Core features
+
+- **Target-rate padala orders**
+  - Amount (USDC), target rate (mid-market), `partner_spread_bps` buffer.
+  - UI shows both the mid-market rate and estimated net PHP (`min_effective_rate`).
+  - Jar split allocator that must total 100%.
+  - Mandatory `deadline_ts` fallback: `SendAtCurrent` or `Refund`.
+  - One-tap `cancel_order` (100% refund while Pending).
+  - **Permissionless** `trigger_order(order_id)` so anyone (or a keeper) can fire valid orders safely.
+- **Three jar trust tiers**
+  - `Locked` (Tuition / Rent / Savings): OFW passkey always required for overrides.
+  - `Everyday` (Groceries / Utilities): OFW passkey for one-time overrides.
+  - `Emergency` (Medical / Urgent): capped monthly fast lane (for example ₱2,000/month equivalent), approvable by either the OFW passkey OR 2-of-2 distinct registered family co-signers (`threshold-policy`).
+- **Privacy-first receipts (family and merchant QR)**
+  - Browser-side Web Crypto `AES-256-GCM` encryption with per-jar keys. Ciphertext is stored off-chain (`server/storage-blobs/`, optional Supabase Storage adapter).
+  - On-chain data is ONLY: `SHA-256` hash, `jar_id`, amount hint, category enum (`GROCERIES`, `TUITION`, `UTILITIES`, `MEDICAL`, `OTHER`), uploader role (`Family` / `Merchant`), optional `replaces_hash`.
+  - Live in-browser `SHA-256` check: `Verified On-Chain` vs `Hash Mismatch — Altered File`.
+  - Append-only revisions (`replaces_hash`, aligned with BIR `RMC No. 98-2026`).
+  - Crypto-shred delete (aligned with PH DPA `R.A. 10173` and `NPC AO 2020-032`).
+  - Single-use scoped merchant upload QR/link (`/upload/:token`) tied to one payout/jar, with zero access to balances, other jars, or past receipts.
+- **Family override requests**
+  - Family submits `source_jar_id -> target_jar_id`, `amount`, encrypted note (`note_hash`), optional encrypted bill (`bill_receipt_hash`).
+  - Auto-expires in 48 hours (`CAP-88`).
+  - Approval executes ONCE, without altering recurring monthly splits or spending limits.
+- **Travel-Rule attestation stub**
+  - Addresses Philippine BSP `Circular 1108`, `M-2023-042`, `Circular 1206`, and Coins.ph's Nov 19, 2026 self-custody cutoff.
+  - Binds a signed off-chain counterparty attestation (`FAMILY_SUPPORT`, partner ID, hashed parties) and writes ONLY its `SHA-256` hash on-chain.
+
+---
+
+## 2. Pinned tech stack
+
+| Layer | Pin |
+|---|---|
+| Network | Protocol 30 Testnet, RPC `https://soroban-testnet.stellar.org` |
+| Contracts | `soroban-sdk = "30.0.0"` |
+| CLI | `stellar-cli = "30.0.1"` |
+| JS SDK | `@stellar/stellar-sdk = "17.4.0"` |
+| Node | `22.12+` |
+| Smart accounts | `github.com/stellar/smart-account-kit` **v0.8.0** (NOT archived `kalepail/smart-account-kit`) |
+| Gas relayer | OpenZeppelin Relayer Channels `https://channels.openzeppelin.com/testnet` (never archived LaunchTube) |
+| Oracle | Reflector Testnet Fiat `CCSSOHTBL3LEWUCBBEB5NJFC2OKFRC74OWEIJIZLRJBGAAU4VMU5NV4W` |
+| Token | Circle Testnet USDC issuer `GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5` (or a clean SEP-41 Test USDC fallback, clearly disclosed) |
+| Backend (`server/`) | Express + TypeScript + `better-sqlite3` (zero-cloud local default) + local ciphertext blob store `server/storage-blobs/` with optional Supabase Storage toggle |
+| Frontend (`web/`) | React 19 + Vite 8 + TypeScript + Tailwind CSS v4 (`@tailwindcss/vite`, `@theme`), `lucide-react`, `recharts`, `qrcode.react`, native Web Crypto (`crypto.subtle`) |
+
+Smart-account Testnet contracts (OpenZeppelin stellar-accounts v0.8.0 set, verified on-chain in `PREFLIGHT.md`):
+
+- Smart account: deployed per user from WASM `c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1` (the brief's `CC4MVWB4…` is one rehearsal wallet instance, not a shared contract)
+- Spending-limit policy: `CC3CEYQAP6NPNFIYSWL5MVZRCPJZGWX4XO7WDEJOUVGO2FZX5OONYPA5` (the brief's `CAUYXA4K…` is the non-default rehearsal deployment)
+- Threshold policy: `CAZ2WFUDXGX265LOEARFEOYYUL6F4BYWXZLGUAWZNJY3MRFPNLSZVS4S`
+- WebAuthn verifier: `CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F`
+- Ed25519 verifier: `CAAVTMCBXEIBPR64EAASKFXERVPYFZA2JYP5A3BG6PESWEFUJX5IHKN4`
+- Circle Testnet USDC SAC: `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA` (7 decimals)
+
+---
+
+## 3. Security guardrails (non-negotiable)
+
+1. **`CAP-84`:** accept `MuxedAddress` on deposits; extract the underlying `Address` via `.address()` for storage keys (NEVER key maps by `W...`); route by `u64 jar_id` from `.id()`.
+2. **`GHSA-jpg9-m7w4-c7wc`:** never register a `C...` contract address as a `Delegated` signer. Use `External` verifier signers or `G...` keys only.
+3. **`spending-limit-policy`:** max 815 rolling entries; never attach `CreateContractExternalRef` (`#3227`).
+4. **RPC `30.0.1` error decoder:** parse diagnostic events from simulation/tx responses in TypeScript so real errors (`SpendingLimitExceeded (#3221)`, `OracleJumpTooHigh`, `OverrideExpired`, `EffectiveRateBelowFloor`, `FastLaneCapExceeded`) show cleanly instead of a generic `InvalidAction`.
+5. **Zero PII on-chain.**
+6. **Secrets never tracked:** `.env`, `*.db`, `*.sqlite`, `server/storage-blobs/`, and any `S...` Stellar secret key stay gitignored.
+7. **No silent fakes:** anything simulated for Testnet (secondary FX relay, demo spike buttons, simulated merchant invoices) is badged in the UI and disclosed in `README.md`.
+
+---
+
+## 4. UI design system (strict for Phases 4 and 5)
+
+Understated, institutional dark-mode fintech (Mercury / Linear / Wise dark-mode quality). No neon purple/pink gradients, no glowing shadows, no decorative blobs, no emoji clutter.
+
+**Palette (`@theme` tokens)**
+
+| Token | Value |
+|---|---|
+| Canvas | `#0A0D12` |
+| Card | `#11161F` |
+| Elevated / input | `#171D29` |
+| Hairline border | `1px solid #232B3A` (hover `#313C50`) |
+| Text primary / secondary / muted | `#F3F5F8` / `#9AA4B2` / `#667085` |
+| Verified / active | `#10B981` |
+| Pending / armed | `#F59E0B` |
+| Blocked / tampered | `#EF4444` |
+| Primary CTA | `#F3F5F8` with `#0A0D12` text, or slate-blue `#3B82F6` strictly for primary financial actions |
+
+**Typography:** `Inter` / system-ui sans + `JetBrains Mono` / ui-monospace. `font-variant-numeric: tabular-nums` on ALL prices, FX rates, balances, timestamps and Stellar addresses.
+
+**Layout:** slim fixed left sidebar (`232px` desktop; drawer / bottom nav on mobile) with `Overview`, `Family Jars`, `Receipts`, `Overrides`. Top bar: Testnet pill, role switcher (`OFW Sender` / `Family Member` / `Co-Signer`), passkey wallet chip, `Judge Playground` drawer trigger. `24px` card padding, `20px` grid gaps, crisp empty states, clean loading skeletons.
+
+---
+
+## 5. Six-phase roadmap
+
+### [x] PHASE 1 — Preflight checks, workspace scaffold and docs
+
+> **Done 2026-12-19.** Findings in `PREFLIGHT.md`. Monorepo scaffolded; `cargo test` (2 scaffold tests), `npm install` and `npm run check` pass. Open before Phase 2: (1) local `stellar` CLI is 26.0.0 — soroban-sdk 30 refuses WASM builds below CLI 30, so upgrade to 30.0.1; (2) Reflector Testnet has **no PHP feed** — choose the oracle fallback; (3) `smart-account-kit` npm 0.8.0 requires stellar-sdk 16.x — recommended switch to kit 0.11.1 with the stellar-accounts v0.8.0 contracts; the brief's wallet/spending-limit IDs are rehearsal instances, replaced by canonical IDs.
+
+- [x] Check local `stellar -V`, `node -v`, `rustc --version`, and the `wasm32v1-none` target.
+- [x] Query Reflector Testnet Fiat oracle live to confirm whether `PHP` returns a valid SEP-40 `lastprice` (document denomination, decimals, fallback plan).
+- [x] Inspect `stellar/smart-account-kit` v0.8.0 docs for exact Testnet contract IDs (wallet, spending-limit, threshold, WebAuthn verifier) and signer auth digest compatibility.
+- [x] Derive the Testnet Circle USDC SAC contract ID; save all findings to `PREFLIGHT.md`.
+- [x] Scaffold monorepo (`package.json`, `contracts/Cargo.toml` pinning `soroban-sdk = "30.0.0"`, `contracts/oracle_guard/`, `contracts/rate_jar_vault/`, `server/`, `web/`, `scripts/`, `.env.example`, `.gitignore`, `AGENTS.md`).
+- [x] Confirm clean install/check, mark Phase 1 done, stop with handoff and git commands.
+
+### [ ] PHASE 2 — Soroban contracts (`oracle_guard` + `rate_jar_vault`) and unit tests
+
+- [ ] `contracts/oracle_guard`: `Sep40` + `SignedRelay` sources (Ed25519 via `ed25519_verify`), `get_validated_rate` handling `Option::None`, checked `i128` inversion for USD/PHP, median, staleness, max deviation, max jump, fail-closed `#[contracterror]` variants.
+- [ ] `contracts/rate_jar_vault`: `init` (re-init guarded), `create_jar`, `set_emergency_cosigners`, `deposit_to_jar(from: MuxedAddress, amount)` (`CAP-84`), `create_order` (splits == 10_000 bps), `cancel_order` (100% refund), permissionless `trigger_order` (applies `partner_spread_bps`, checks target OR deadline fallback + `min_effective_rate`, zero-stroop-loss split, emits `attestation_hash`), `claim_from_jar`, `record_receipt` (no duplicates, validates `replaces_hash`), `request_override` (+48h expiry), `approve_override` (tier-checked; one-time only, recurring splits untouched), `decline_or_expire_override`, `set_jar_recipient`, `emergency_freeze`. Emit events and extend TTLs.
+- [ ] Audit against Soroban pitfalls (auth, overflow, TTLs, panics, re-init) and write `cargo test` suites for every happy and failure path: target hit, ₱95 spike, stale feed, below floor, deadline `SendAtCurrent` and `Refund`, cancel refund, duplicate receipt + `replaces_hash`, Locked override blocked, Emergency 2-of-2 pass and over-cap fail, >48h expiry.
+- [ ] `cargo test` and `stellar contract build` pass with zero warnings; mark Phase 2 done; stop with handoff and git commands.
+
+### [ ] PHASE 3 — Testnet deployment, bindings, backend (`server/`) and smoke test
+
+- [ ] Idempotent `scripts/deploy-testnet.sh`: deploys both contracts, registers Reflector + keeper Ed25519 pubkey, generates TS bindings into `bindings/`, prints contract IDs + Stellar Expert links.
+- [ ] `server/` (Express + TS + `better-sqlite3`): `db.ts` (non-PII metadata), `storage.ts` (local blobs + optional Supabase), `oracleRelay.ts` (live USD/PHP poller with cached fallback, Ed25519 signing, `ENABLE_DEMO_CONTROLS=true`-gated simulation endpoints), `keeper.ts` (permissionless `trigger_order` and `decline_or_expire_override`), `errorDecoder.ts` (RPC diagnostic event parser), `index.ts` (`/api/health`, `/api/fx/*`, `/api/attestations`, `/api/receipts/*` incl. crypto-shred DELETE and demo 1-byte tamper toggle, `/api/merchant/*` single-use scoped upload, `/api/demo/*`).
+- [ ] `scripts/smoke-demo.ts`: live end-to-end Testnet flow printing clickable Stellar Expert tx hashes.
+- [ ] `server/` builds cleanly; mark Phase 3 done; stop with handoff (`.env`, OZ Relayer key, deploy and smoke-test steps) and git commands.
+
+### [ ] PHASE 4 — Dark-mode fintech frontend (`web/`)
+
+- [ ] `web/src/lib/crypto.ts`: Web Crypto `AES-256-GCM` encrypt/decrypt, per-jar key vault + crypto-shredding, `SHA-256` verification.
+- [ ] `web/src/lib/stellar.ts`: `smart-account-kit` v0.8.0 passkey + OZ Relayer integration (with clearly badged `Demo Testnet Key` fallback when WebAuthn hardware is unavailable), typed contract helpers, Stellar Expert link builders.
+- [ ] Views:
+  - [ ] `Overview` (`/`): 3 KPI cards (USD/PHP dual-feed median, Armed Orders, Est. Net PHP after spread), `recharts` rate chart with target line, Create Padala Order form, Active/Settled orders table + one-tap Cancel & Refund + explorer links.
+  - [ ] `Family Jars` (`/jars`): 2x2 cards (`Groceries`, `Tuition`, `Utilities`, `Emergency Buffer`), trust-tier pill, copyable `W...` address, fast-lane progress bar, Claim CTA, Generate Merchant QR modal (`qrcode.react` + `/upload/:token` + expiry).
+  - [ ] `Receipts` (`/receipts`): category filters, client-side encrypted dropzone, decrypted preview modal, live `Verified On-Chain` / `Hash Mismatch — Altered File` badges, `Attach Revised Invoice` (`replaces_hash`), Crypto-Shred Delete.
+  - [ ] `Overrides` (`/overrides`): role-aware family request form (optional encrypted bill) + OFW/Co-Signer approval queue with 48h countdown, decrypted bill preview, one-time Approve / Decline.
+  - [ ] `MerchantUpload` (`/upload/:token`): standalone mobile-first page, no sidebar/wallet chrome; single-use encrypted invoice upload returning on-chain `SHA-256` confirmation.
+- [ ] `npm run build` in `web/` passes; mark Phase 4 done; stop with handoff, UI inspection steps and git commands.
+
+### [ ] PHASE 5 — Judge Playground drawer and end-to-end verification
+
+- [ ] `web/src/components/JudgeDrawer.tsx` ("Testnet Verification Suite — Simulated Triggers Labeled") with 6 one-click proof cards showing live status, decoded RPC errors/results and Stellar Expert links:
+  1. [ ] Target rate hit (₱64.55) → auto-split (`W...` jars + Travel-Rule `SHA-256`)
+  2. [ ] Glitch spike (₱95.00) / stale feed → blocked (`oracle_guard` fails closed)
+  3. [ ] Deadline fallback (`SendAtCurrent` or `Refund`)
+  4. [ ] Over-cap pull ($500 vs $250 cap) → blocked (`SpendingLimitExceeded (#3221)`)
+  5. [ ] Receipt tamper detection (1-byte flip → `Hash Mismatch — Altered File` + Restore)
+  6. [ ] One-time family override (Pending ₱1,500 `Emergency → Utilities` + bill → approve once, base splits untouched)
+- [ ] *Optional stretch* (only if 1–6 pass with zero stability risk): compact `CAP-87` (`ML-DSA-65`) lock toggle via `@noble/post-quantum` for `emergency_freeze` / `set_jar_recipient` (disclose that outer tx envelopes remain Ed25519).
+- [ ] `cargo test` + full `npm run build` pass; mark Phase 5 done; stop with handoff, click-test checklist and git commands.
+
+### [ ] PHASE 6 — Security audit, honest `README.md`, fresh-clone readiness
+
+- [ ] Audit repo for leaked keys (`S...`), `.env`, `*.db`, or PII. Confirm `npm install && npm run dev` creates the SQLite DB and `storage-blobs/` from a clean clone.
+- [ ] Judge-ready `README.md`: 3-sentence pitch, deployed Testnet contract IDs + Stellar Expert tx links, Full Orbit '26 Mixtape mapping table, 1-command quickstart + 6 Judge Playground proofs, business model, optional `stellar registry publish` command (`unverified/` channel; SEP-58 Docker verification WIP), honest disclosures (Testnet tokens only; Reflector + Ed25519 secondary relay; `smart-account-kit` unaudited warning and `GHSA-jpg9-m7w4-c7wc`; Travel-Rule stub re BSP `Circular 1108` / `M-2023-042` / `Circular 1206` and the Coins.ph Nov 19, 2026 cutoff; DPA `R.A. 10173` / `NPC AO 2020-032` zero-PII and crypto-shredding; simulated merchant invoices aligned with BIR `RMC No. 98-2026`; US `IRC §4475` 1% cash excise scope).
+- [ ] Mark Phase 6 done; stop with fresh-clone test steps and final git commands.

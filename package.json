@@ -1,0 +1,24 @@
+{
+  "name": "ratejar",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Target-rate padala vault on Stellar Protocol 30 Testnet",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "workspaces": [
+    "server",
+    "web"
+  ],
+  "scripts": {
+    "check": "npm run check --workspaces --if-present",
+    "build": "npm run build --workspaces --if-present",
+    "test:contracts": "cargo test --manifest-path contracts/Cargo.toml",
+    "build:contracts": "stellar contract build --manifest-path contracts/Cargo.toml"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "typescript": "7.1.2"
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "name": "@ratejar/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "RateJar backend: FX relay, keeper, encrypted receipt blobs (Phase 3)",
+  "scripts": {
+    "check": "tsc --noEmit -p tsconfig.json",
+    "build": "tsc -p tsconfig.json"
+  }
+}

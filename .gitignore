@@ -1,0 +1,44 @@
+# Secrets — never commit
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.stellar/
+**/identity/*.toml
+
+# Local data
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+server/data/
+server/storage-blobs/
+
+# Build output
+node_modules/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+contracts/target/
+target/
+test_snapshots/
+
+# Generated contract bindings are rebuilt by scripts/deploy-testnet.sh
+bindings/*
+!bindings/.gitkeep
+
+# Local AI assistant files — kept on disk, never pushed
+CLAUDE.md
+CLAUDE.local.md
+.claude/
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.log
