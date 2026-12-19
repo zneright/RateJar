@@ -59,7 +59,8 @@ Progress is tracked with checkboxes below. Each finished phase gets `[x]` and a 
 | CLI | `stellar-cli = "30.0.1"` |
 | JS SDK | `@stellar/stellar-sdk = "17.4.0"` |
 | Node | `22.12+` |
-| Smart accounts | `github.com/stellar/smart-account-kit` **v0.8.0** (NOT archived `kalepail/smart-account-kit`) |
+| Smart accounts | `github.com/stellar/smart-account-kit` npm **0.11.1** with the OpenZeppelin stellar-accounts **v0.8.0** contracts (decided 2026-12-19; NOT archived `kalepail/smart-account-kit`) |
+| Oracle sources | Two Ed25519-signed relays (two independent FX APIs) + live Reflector adapter (decided 2026-12-19) |
 | Gas relayer | OpenZeppelin Relayer Channels `https://channels.openzeppelin.com/testnet` (never archived LaunchTube) |
 | Oracle | Reflector Testnet Fiat `CCSSOHTBL3LEWUCBBEB5NJFC2OKFRC74OWEIJIZLRJBGAAU4VMU5NV4W` |
 | Token | Circle Testnet USDC issuer `GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5` (or a clean SEP-41 Test USDC fallback, clearly disclosed) |
@@ -139,12 +140,14 @@ Understated, institutional dark-mode fintech (Mercury / Linear / Wise dark-mode 
 - [x] Audit against Soroban pitfalls (auth, overflow, TTLs, panics, re-init) and write `cargo test` suites for every happy and failure path: target hit, ₱95 spike, stale feed, below floor, deadline `SendAtCurrent` and `Refund`, cancel refund, duplicate receipt + `replaces_hash`, Locked override blocked, Emergency 2-of-2 pass and over-cap fail, >48h expiry.
 - [x] `cargo test` and `stellar contract build` pass with zero warnings; mark Phase 2 done; stop with handoff and git commands.
 
-### [ ] PHASE 3 — Testnet deployment, bindings, backend (`server/`) and smoke test
+### [x] PHASE 3 — Testnet deployment, bindings, backend (`server/`) and smoke test
 
-- [ ] Idempotent `scripts/deploy-testnet.sh`: deploys both contracts, registers Reflector + keeper Ed25519 pubkey, generates TS bindings into `bindings/`, prints contract IDs + Stellar Expert links.
-- [ ] `server/` (Express + TS + `better-sqlite3`): `db.ts` (non-PII metadata), `storage.ts` (local blobs + optional Supabase), `oracleRelay.ts` (live USD/PHP poller with cached fallback, Ed25519 signing, `ENABLE_DEMO_CONTROLS=true`-gated simulation endpoints), `keeper.ts` (permissionless `trigger_order` and `decline_or_expire_override`), `errorDecoder.ts` (RPC diagnostic event parser), `index.ts` (`/api/health`, `/api/fx/*`, `/api/attestations`, `/api/receipts/*` incl. crypto-shred DELETE and demo 1-byte tamper toggle, `/api/merchant/*` single-use scoped upload, `/api/demo/*`).
-- [ ] `scripts/smoke-demo.ts`: live end-to-end Testnet flow printing clickable Stellar Expert tx hashes.
-- [ ] `server/` builds cleanly; mark Phase 3 done; stop with handoff (`.env`, OZ Relayer key, deploy and smoke-test steps) and git commands.
+> Done 2026-12-19 (code complete; the live Testnet deploy and `npm run smoke` are run by the user). Server builds and type-checks cleanly; 6/6 decoder tests; every API route exercised locally on a temp DB. A new cross-language test pins the relay payload bytes between `oracle_guard` and `server/src/oracleRelay.ts` (contracts now 58 tests, clippy 0 warnings). Notes: two relays (`relay_a` = frankfurter/ECB, `relay_b` = open.er-api) each with its own Ed25519 key; Reflector stays registered as a source. Keys come from Stellar CLI identities by default, so no secret needs to live in `.env`. The order `attestation_hash` is the SHA-256 of a signed canonical JSON with hashed parties only. Merchant links store only the token's SHA-256 and claim atomically. **Live on Testnet (TOKEN_MODE=test):** oracle_guard `CADGF5ZOJKNOW7J56V7WREHPJZATVUXA37S3STPZOFSLVBTCYOHZYZSS`, rate_jar_vault `CBSXYEMQ35LA2ZQEIWXGMZBWK5ZGFND6NVMX5ZVCBPBJDV2PJPZSNY4U`, TUSDC `CCZMHHEBP62Q22M74VAXW7OPLPOAMKM7W4FI3ADEXASPCWIHP4TODVP3`; `npm run smoke` passed all 9 steps. The ₱95 spike is stopped by the ₱40–₱90 sanity band (`RateOutOfBounds #110`) before the jump check (`#109`).
+
+- [x] Idempotent `scripts/deploy-testnet.sh`: deploys both contracts, registers Reflector + keeper Ed25519 pubkey, generates TS bindings into `bindings/`, prints contract IDs + Stellar Expert links.
+- [x] `server/` (Express + TS + `better-sqlite3`): `db.ts` (non-PII metadata), `storage.ts` (local blobs + optional Supabase), `oracleRelay.ts` (live USD/PHP poller with cached fallback, Ed25519 signing, `ENABLE_DEMO_CONTROLS=true`-gated simulation endpoints), `keeper.ts` (permissionless `trigger_order` and `decline_or_expire_override`), `errorDecoder.ts` (RPC diagnostic event parser), `index.ts` (`/api/health`, `/api/fx/*`, `/api/attestations`, `/api/receipts/*` incl. crypto-shred DELETE and demo 1-byte tamper toggle, `/api/merchant/*` single-use scoped upload, `/api/demo/*`).
+- [x] `scripts/smoke-demo.ts`: live end-to-end Testnet flow printing clickable Stellar Expert tx hashes.
+- [x] `server/` builds cleanly; mark Phase 3 done; stop with handoff (`.env`, OZ Relayer key, deploy and smoke-test steps) and git commands.
 
 ### [ ] PHASE 4 — Dark-mode fintech frontend (`web/`)
 

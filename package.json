@@ -12,10 +12,14 @@
     "web"
   ],
   "scripts": {
-    "check": "npm run check --workspaces --if-present",
+    "dev": "npm run dev -w server",
+    "check": "npm run check --workspaces --if-present && tsc --noEmit -p scripts/tsconfig.json",
     "build": "npm run build --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
     "test:contracts": "cargo test --manifest-path contracts/Cargo.toml",
-    "build:contracts": "stellar contract build --manifest-path contracts/Cargo.toml"
+    "build:contracts": "stellar contract build --manifest-path contracts/Cargo.toml",
+    "deploy:testnet": "node scripts/lib/run-bash.mjs scripts/deploy-testnet.sh",
+    "smoke": "tsx scripts/smoke-demo.ts"
   },
   "devDependencies": {
     "@types/node": "22.20.8",

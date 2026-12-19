@@ -127,7 +127,11 @@ fn reflector_style_feed_is_inverted() {
     let oracle = MockSep40Client::new(&s.env, &oracle_id);
     // Reflector quotes USD per PHP with 14 decimals: 1 / 58.55 ≈ 0.017079419...
     let usd_per_php = 1_707_941_929_974_i128; // 0.01707941929974 * 10^14
-    oracle.set_price(&Asset::Other(symbol_short!("PHP")), &usd_per_php, &(NOW - 60));
+    oracle.set_price(
+        &Asset::Other(symbol_short!("PHP")),
+        &usd_per_php,
+        &(NOW - 60),
+    );
     s.client.add_source(&Source::Sep40(Sep40Source {
         oracle: oracle_id,
         asset: symbol_short!("PHP"),
@@ -252,7 +256,10 @@ fn no_sources_configured() {
     env.mock_all_auths();
     let id = env.register(OracleGuard, (Address::generate(&env), default_config()));
     let client = OracleGuardClient::new(&env, &id);
-    assert_eq!(client.try_get_validated_rate(), Err(Ok(GuardError::NoSources)));
+    assert_eq!(
+        client.try_get_validated_rate(),
+        Err(Ok(GuardError::NoSources))
+    );
 }
 
 // ----- Relay submission -----------------------------------------------------
@@ -358,4 +365,42 @@ fn inversion_math() {
     assert_eq!(invert_price(0, 14), Err(GuardError::ArithmeticOverflow));
     assert_eq!(rescale(58_550_000_000, 9), Ok(php(5855)));
     assert_eq!(rescale(5855, 2), Ok(php(5855)));
+}
+
+/// Cross-language check: these bytes come from the server's TypeScript
+/// `relayPayload` (server/src/oracleRelay.ts) for the same inputs. If either
+/// side changes the format, this test fails.
+#[test]
+fn relay_payload_matches_typescript_relay() {
+    let env = Env::default();
+    let testnet_id: [u8; 32] = sha2_testnet_id();
+    env.ledger().with_mut(|l| l.network_id = testnet_id);
+    let guard_address = Address::from_str(
+        &env,
+        "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+    );
+    env.register_at(
+        &guard_address,
+        OracleGuard,
+        (Address::generate(&env), default_config()),
+    );
+    let client = OracleGuardClient::new(&env, &guard_address);
+
+    let payload = client.relay_payload(&641_520_200, &1_800_000_000);
+    let mut bytes = std::vec![0u8; payload.len() as usize];
+    payload.copy_into_slice(&mut bytes);
+    let expected = "524154454a41522d46582d5631cee0302d59844d32bdca915c8203dd44b33fbb7edc19051ea37abedf28ecd47200000012000000015045cd5ec0729a768fd5ad02505852df4f028dce830e5ac52209ba48483b2f01000000000000000000000000263cd248000000006b49d200";
+    let actual: std::string::String = bytes.iter().map(|b| std::format!("{b:02x}")).collect();
+    assert_eq!(actual, expected);
+}
+
+/// SHA-256("Test SDF Network ; September 2015"), the Testnet network id.
+fn sha2_testnet_id() -> [u8; 32] {
+    let env = Env::default();
+    env.crypto()
+        .sha256(&soroban_sdk::Bytes::from_slice(
+            &env,
+            b"Test SDF Network ; September 2015",
+        ))
+        .to_array()
 }

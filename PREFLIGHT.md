@@ -127,7 +127,9 @@ So on-chain staleness, order deadlines and the 48-hour override expiry are enfor
 
 ---
 
-## 6. Decisions needed before Phase 2
+## 6. Decisions (resolved 2026-12-19)
+
+All three accepted as recommended: two signed relays + Reflector adapter; `smart-account-kit@0.11.1` with stellar-accounts v0.8.0 contracts; CLI upgraded to 30.0.1. Original options kept below for the record.
 
 1. **Oracle fallback** for missing Reflector `PHP` — recommended option 1 (two signed relays + live Reflector adapter).
 2. **Kit version** — recommended `smart-account-kit@0.11.1` with stellar-accounts v0.8.0 contracts (instead of npm 0.8.0).

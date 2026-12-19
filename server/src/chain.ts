@@ -1,0 +1,156 @@
+// Thin, typed access to Soroban RPC.
+//
+// Reads use `rpc.Server.queryContract` (spec-driven simulation, no signing).
+// Writes use `contract.Client` built from the on-chain spec, so native JS
+// values (bigint, strings, objects for structs/enums) convert automatically.
+// Every failure is rethrown as a ChainError carrying a decoded error name.
+
+import { Keypair, contract, encodeMuxedContractAddress, rpc } from "@stellar/stellar-sdk";
+import { config } from "./config.js";
+import { decodeError, errorLabel, type DecodedError, type KnownContracts } from "./errorDecoder.js";
+
+export const server = new rpc.Server(config.rpcUrl);
+
+export class ChainError extends Error {
+  constructor(
+    readonly decoded: DecodedError,
+    readonly method: string,
+  ) {
+    super(`${method} failed: ${errorLabel(decoded)} — ${decoded.message}`);
+    this.name = "ChainError";
+  }
+}
+
+export function knownContracts(): KnownContracts {
+  const known: KnownContracts = {};
+  if (config.contracts.vault) known[config.contracts.vault] = "rate_jar_vault";
+  if (config.contracts.oracleGuard) known[config.contracts.oracleGuard] = "oracle_guard";
+  if (config.contracts.token) known[config.contracts.token] = "token";
+  return known;
+}
+
+export function decode(error: unknown): DecodedError {
+  return decodeError(error, knownContracts());
+}
+
+export function txUrl(hash: string): string {
+  return `${config.explorerBase}/tx/${hash}`;
+}
+
+export function contractUrl(id: string): string {
+  return `${config.explorerBase}/contract/${id}`;
+}
+
+/** The CAP-84 `W...` deposit address of a jar: the vault muxed with the jar id. */
+export function jarAddress(vaultId: string, jarId: number | bigint): string {
+  return encodeMuxedContractAddress(vaultId, jarId.toString());
+}
+
+/** Read-only call (simulation). */
+export async function query<T>(
+  contractId: string,
+  method: string,
+  args: Record<string, unknown> = {},
+): Promise<T> {
+  try {
+    const { result } = await server.queryContract<T>(
+      contractId,
+      method,
+      args,
+      config.networkPassphrase,
+    );
+    return unwrapResult(result) as T;
+  } catch (error) {
+    throw new ChainError(decode(error), method);
+  }
+}
+
+const clients = new Map<string, contract.Client>();
+
+async function clientFor(contractId: string, signer: Keypair): Promise<contract.Client> {
+  const key = `${contractId}:${signer.publicKey()}`;
+  let client = clients.get(key);
+  if (!client) {
+    client = await contract.Client.from({
+      contractId,
+      rpcUrl: config.rpcUrl,
+      networkPassphrase: config.networkPassphrase,
+      publicKey: signer.publicKey(),
+      ...contract.basicNodeSigner(signer, config.networkPassphrase),
+    });
+    clients.set(key, client);
+  }
+  return client;
+}
+
+export interface InvokeResult<T> {
+  hash: string;
+  url: string;
+  result: T;
+}
+
+type ClientMethod = (args?: Record<string, unknown>) => Promise<contract.AssembledTransaction<unknown>>;
+
+/** Simulates, then signs and submits a contract call; waits for the result. */
+export async function invoke<T = unknown>(
+  contractId: string,
+  method: string,
+  args: Record<string, unknown>,
+  signer: Keypair,
+  /** Other accounts whose `require_auth` the call needs (e.g. a second co-signer). */
+  coSigners: Keypair[] = [],
+): Promise<InvokeResult<T>> {
+  try {
+    const client = await clientFor(contractId, signer);
+    const fn = (client as unknown as Record<string, ClientMethod>)[method];
+    if (typeof fn !== "function") throw new Error(`Unknown contract method ${method}`);
+    const tx = await fn.call(client, args);
+    for (const coSigner of coSigners) {
+      await tx.signAuthEntries({
+        address: coSigner.publicKey(),
+        signAuthEntry: contract.basicNodeSigner(coSigner, config.networkPassphrase).signAuthEntry,
+      });
+    }
+    const sent = await tx.signAndSend();
+    const hash = sent.sendTransactionResponse?.hash ?? sent.getTransactionResponse?.txHash ?? "";
+    return { hash, url: txUrl(hash), result: unwrapResult(sent.result) as T };
+  } catch (error) {
+    throw new ChainError(decode(error), method);
+  }
+}
+
+/** Simulates a write without submitting; returns the decoded outcome. */
+export async function dryRun(
+  contractId: string,
+  method: string,
+  args: Record<string, unknown>,
+  signer: Keypair,
+): Promise<{ ok: true; result: unknown } | { ok: false; error: DecodedError }> {
+  try {
+    const client = await clientFor(contractId, signer);
+    const fn = (client as unknown as Record<string, ClientMethod>)[method];
+    if (typeof fn !== "function") throw new Error(`Unknown contract method ${method}`);
+    const tx = await fn.call(client, args);
+    if (tx.simulation && rpc.Api.isSimulationError(tx.simulation)) {
+      return { ok: false, error: decode(tx.simulation.error) };
+    }
+    return { ok: true, result: unwrapResult(tx.result) };
+  } catch (error) {
+    return { ok: false, error: decode(error) };
+  }
+}
+
+/** Contract methods that return Result<T, E> come back as Ok/Err wrappers. */
+// Checked structurally: query and invoke paths may produce Ok/Err from
+// different module instances, so instanceof alone is not reliable.
+function unwrapResult(value: unknown): unknown {
+  const wrapped = value as { isOk?: () => boolean; isErr?: () => boolean; unwrap?: () => unknown; unwrapErr?: () => unknown };
+  if (value instanceof contract.Ok || (wrapped?.isOk?.() && typeof wrapped.unwrap === "function")) {
+    return wrapped.unwrap!();
+  }
+  if (value instanceof contract.Err || (wrapped?.isErr?.() && typeof wrapped.unwrapErr === "function")) {
+    const error = wrapped.unwrapErr!() as { message?: string } | undefined;
+    throw new Error(error?.message ?? "Contract returned an error");
+  }
+  return value;
+}

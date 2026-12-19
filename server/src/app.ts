@@ -1,0 +1,303 @@
+// HTTP API.
+//
+// Public:      /api/health, /api/config, /api/fx/*, /api/attestations/:hash,
+//              /api/receipts (read), /api/merchant/links/:token, /api/merchant/upload/:token
+// Admin token: creating merchant links, crypto-shred, keeper runs (when ADMIN_API_TOKEN is set)
+// Demo only:   /api/demo/* (ENABLE_DEMO_CONTROLS=true; every result is flagged simulated)
+
+import express, { type NextFunction, type Request, type Response } from "express";
+import { ChainError, contractUrl, jarAddress, query } from "./chain.js";
+import { config, contractsConfigured } from "./config.js";
+import { AttestationInputError, createAttestation, getAttestation } from "./attestations.js";
+import { nowSeconds } from "./db.js";
+import { recentKeeperLog, runKeeperCycle, status } from "./keeper.js";
+import { createLink, describeLink, uploadWithLink } from "./merchant.js";
+import {
+  demoMode,
+  formatRate,
+  latestQuotes,
+  quoteHistory,
+  runRelayCycle,
+  setDemoMode,
+  type DemoMode,
+} from "./oracleRelay.js";
+import {
+  ReceiptError,
+  getReceipt,
+  isCategory,
+  listReceipts,
+  readCiphertext,
+  setOnchainTx,
+  shredReceipt,
+  storeReceipt,
+  toggleTamper,
+  type Role,
+} from "./receipts.js";
+import { MissingKeyError } from "./signers.js";
+import { blobs } from "./storage.js";
+
+const HASH = /^[0-9a-f]{64}$/;
+
+function requireAdmin(req: Request, res: Response, next: NextFunction): void {
+  if (!config.adminApiToken || req.get("x-admin-token") === config.adminApiToken) return next();
+  res.status(401).json({ error: "Admin token required" });
+}
+
+function requireDemo(_req: Request, res: Response, next: NextFunction): void {
+  if (config.enableDemoControls) return next();
+  res.status(403).json({ error: "Demo controls are disabled (ENABLE_DEMO_CONTROLS=false)" });
+}
+
+function hashParam(req: Request): string {
+  const hash = String(req.params.hash ?? "").toLowerCase();
+  if (!HASH.test(hash)) throw new ReceiptError("Expected a SHA-256 hex digest");
+  return hash;
+}
+
+/** JSON-safe: bigint -> string. */
+function json(value: unknown): unknown {
+  return JSON.parse(JSON.stringify(value, (_k, v) => (typeof v === "bigint" ? v.toString() : v)));
+}
+
+export function createApp() {
+  const app = express();
+  app.disable("x-powered-by");
+  app.use(express.json({ limit: "64kb" }));
+
+  // Same-origin in production (Vite proxies /api in dev); allow local dev origins.
+  app.use((req, res, next) => {
+    const origin = req.get("origin");
+    if (origin && /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin)) {
+      res.set("Access-Control-Allow-Origin", origin);
+      res.set("Access-Control-Allow-Headers", "content-type, x-admin-token, x-receipt-sha256");
+      res.set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS");
+    }
+    if (req.method === "OPTIONS") return void res.sendStatus(204);
+    next();
+  });
+
+  const raw = express.raw({ type: "application/octet-stream", limit: config.maxBlobBytes });
+
+  // ----- Status -------------------------------------------------------------
+
+  app.get("/api/health", (_req, res) => {
+    res.json({
+      ok: true,
+      time: nowSeconds(),
+      network: "testnet",
+      contractsConfigured: contractsConfigured(),
+      storage: blobs.driver,
+      demoControls: config.enableDemoControls,
+      demoFxMode: demoMode(),
+      relay: status.relay,
+      keeper: status.keeper,
+    });
+  });
+
+  app.get("/api/config", (_req, res) => {
+    const { oracleGuard, vault, token } = config.contracts;
+    res.json({
+      network: "testnet",
+      rpcUrl: config.rpcUrl,
+      networkPassphrase: config.networkPassphrase,
+      explorerBase: config.explorerBase,
+      tokenMode: config.tokenMode,
+      demoControls: config.enableDemoControls,
+      contracts: {
+        oracleGuard: oracleGuard && { id: oracleGuard, url: contractUrl(oracleGuard) },
+        vault: vault && { id: vault, url: contractUrl(vault) },
+        token: token && { id: token, url: contractUrl(token) },
+      },
+      jarAddresses: vault ? [1, 2, 3, 4].map((id) => ({ jarId: id, address: jarAddress(vault, id) })) : [],
+    });
+  });
+
+  // ----- FX -------------------------------------------------------------------
+
+  app.get("/api/fx/current", async (_req, res) => {
+    const quotes = latestQuotes();
+    const rates = quotes.filter((q) => !q.simulated).map((q) => q.rate).sort((a, b) => (a < b ? -1 : 1));
+    const median =
+      rates.length === 0
+        ? null
+        : rates.length % 2
+          ? rates[(rates.length - 1) / 2]!
+          : (rates[0]! + rates[1]!) / 2n;
+    let onChain: unknown = null;
+    if (contractsConfigured()) {
+      onChain = await query(config.contracts.oracleGuard, "last_accepted").catch(() => null);
+    }
+    res.json(
+      json({
+        demoMode: demoMode(),
+        relays: quotes.map((q) => ({
+          source: q.source,
+          provider: q.provider,
+          rate: q.rate,
+          display: formatRate(q.rate),
+          observedAt: q.observedAt,
+          simulated: q.simulated,
+        })),
+        offChainMedian: median === null ? null : { rate: median, display: formatRate(median) },
+        onChainLastAccepted: onChain,
+        reflector: { contractId: "CCSSOHTBL3LEWUCBBEB5NJFC2OKFRC74OWEIJIZLRJBGAAU4VMU5NV4W", phpListed: false },
+      }),
+    );
+  });
+
+  app.get("/api/fx/history", (req, res) => {
+    const hours = Math.min(Math.max(Number(req.query.hours ?? 24), 1), 24 * 30);
+    res.json({ points: quoteHistory(nowSeconds() - hours * 3600) });
+  });
+
+  // ----- Attestations ----------------------------------------------------------
+
+  app.post("/api/attestations", (req, res) => {
+    const body = req.body as Record<string, unknown>;
+    const attestation = createAttestation({
+      partnerId: String(body.partnerId ?? ""),
+      senderHash: String(body.senderHash ?? "").toLowerCase(),
+      recipientHash: String(body.recipientHash ?? "").toLowerCase(),
+      amountUsdc: String(body.amountUsdc ?? ""),
+    });
+    res.status(201).json(attestation);
+  });
+
+  app.get("/api/attestations/:hash", (req, res) => {
+    const attestation = getAttestation(hashParam(req));
+    if (!attestation) return void res.status(404).json({ error: "Unknown attestation" });
+    res.json(attestation);
+  });
+
+  // ----- Receipts -------------------------------------------------------------
+
+  app.post("/api/receipts", raw, async (req, res) => {
+    const category = String(req.query.category ?? "");
+    const role = String(req.query.role ?? "Family");
+    if (!isCategory(category)) throw new ReceiptError("Unknown category");
+    if (role !== "Family") throw new ReceiptError("Merchant receipts use /api/merchant/upload/:token");
+    if (!(req.body instanceof Buffer)) throw new ReceiptError("Send ciphertext as application/octet-stream");
+    const receipt = await storeReceipt({
+      ciphertext: new Uint8Array(req.body),
+      jarId: Number(req.query.jarId),
+      category,
+      role: role as Role,
+      amountHint: String(req.query.amountHint ?? "0"),
+      replacesHash: req.query.replacesHash ? String(req.query.replacesHash).toLowerCase() : undefined,
+      declaredHash: req.get("x-receipt-sha256")?.toLowerCase(),
+    });
+    res.status(201).json(receipt);
+  });
+
+  app.get("/api/receipts", (req, res) => {
+    const jarId = req.query.jarId ? Number(req.query.jarId) : undefined;
+    const category = isCategory(req.query.category) ? req.query.category : undefined;
+    res.json({ receipts: listReceipts({ jarId, category }) });
+  });
+
+  app.get("/api/receipts/:hash", (req, res) => {
+    const receipt = getReceipt(hashParam(req));
+    if (!receipt) return void res.status(404).json({ error: "Unknown receipt" });
+    res.json(receipt);
+  });
+
+  app.get("/api/receipts/:hash/blob", async (req, res) => {
+    const bytes = await readCiphertext(hashParam(req));
+    if (!bytes) return void res.status(404).json({ error: "Ciphertext not found or shredded" });
+    res.type("application/octet-stream").set("Cache-Control", "no-store").send(Buffer.from(bytes));
+  });
+
+  /** The browser records Family receipts with the family wallet, then reports the tx. */
+  app.patch("/api/receipts/:hash/onchain", (req, res) => {
+    const hash = hashParam(req);
+    const txHash = String((req.body as Record<string, unknown>).txHash ?? "");
+    if (!HASH.test(txHash)) throw new ReceiptError("txHash must be a transaction hash");
+    if (!getReceipt(hash)) return void res.status(404).json({ error: "Unknown receipt" });
+    setOnchainTx(hash, txHash);
+    res.json(getReceipt(hash));
+  });
+
+  app.delete("/api/receipts/:hash", requireAdmin, async (req, res) => {
+    await shredReceipt(hashParam(req));
+    res.json({ shredded: true });
+  });
+
+  // ----- Merchant links ---------------------------------------------------------
+
+  app.post("/api/merchant/links", requireAdmin, (req, res) => {
+    const body = req.body as Record<string, unknown>;
+    const category = String(body.category ?? "");
+    if (!isCategory(category)) throw new ReceiptError("Unknown category");
+    res.status(201).json(createLink(Number(body.jarId), category, Number(body.ttlMinutes ?? 60)));
+  });
+
+  app.get("/api/merchant/links/:token", (req, res) => {
+    const link = describeLink(String(req.params.token));
+    if (!link) return void res.status(404).json({ error: "Unknown link" });
+    res.json(link);
+  });
+
+  app.post("/api/merchant/upload/:token", raw, async (req, res) => {
+    if (!(req.body instanceof Buffer)) throw new ReceiptError("Send ciphertext as application/octet-stream");
+    const result = await uploadWithLink(
+      String(req.params.token),
+      new Uint8Array(req.body),
+      String(req.query.amountHint ?? "0"),
+      req.get("x-receipt-sha256")?.toLowerCase(),
+    );
+    // Only what the merchant needs: the hash and its on-chain proof.
+    res.status(201).json({ hash: result.receipt.hash, txHash: result.txHash, txUrl: result.txUrl });
+  });
+
+  // ----- Keeper -------------------------------------------------------------------
+
+  app.get("/api/keeper/log", (_req, res) => {
+    res.json({ events: recentKeeperLog() });
+  });
+
+  app.post("/api/keeper/run", requireAdmin, async (_req, res) => {
+    const relay = await runRelayCycle();
+    const keeper = await runKeeperCycle();
+    res.json(json({ relay, keeper }));
+  });
+
+  // ----- Demo controls (simulated, clearly labeled) --------------------------------
+
+  app.get("/api/demo/state", requireDemo, (_req, res) => {
+    res.json({ simulated: true, fxMode: demoMode() });
+  });
+
+  app.post("/api/demo/fx/:mode", requireDemo, async (req, res) => {
+    const mode = String(req.params.mode);
+    const map: Record<string, DemoMode> = { spike: "spike", stale: "stale", restore: "live", live: "live" };
+    const next = map[mode];
+    if (!next) return void res.status(400).json({ error: "Mode must be spike, stale or restore" });
+    setDemoMode(next);
+    const relay = next === "stale" ? [] : await runRelayCycle();
+    res.json(json({ simulated: next !== "live", fxMode: next, relay }));
+  });
+
+  app.post("/api/demo/receipts/:hash/tamper", requireDemo, async (req, res) => {
+    res.json({ simulated: true, ...(await toggleTamper(hashParam(req))) });
+  });
+
+  // ----- Errors -------------------------------------------------------------------
+
+  app.use("/api", (_req, res) => {
+    res.status(404).json({ error: "Not found" });
+  });
+
+  app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    if (error instanceof ChainError) {
+      return void res.status(422).json({ error: error.message, decoded: error.decoded });
+    }
+    if (error instanceof ReceiptError) return void res.status(error.status).json({ error: error.message });
+    if (error instanceof AttestationInputError) return void res.status(400).json({ error: error.message });
+    if (error instanceof MissingKeyError) return void res.status(503).json({ error: error.message });
+    const status = (error as { status?: number; statusCode?: number }).status ?? 500;
+    if (status >= 500) console.error(error);
+    res.status(status).json({ error: status >= 500 ? "Internal error" : String((error as Error).message) });
+  });
+
+  return app;
+}

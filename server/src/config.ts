@@ -1,16 +1,86 @@
-// Typed access to server environment variables.
-// Phase 3 adds the Express app, keeper, FX relay and blob storage on top of this.
+// Typed server configuration.
+//
+// Values come from the repository's .env (never committed). Contract IDs fall
+// back to deployments/testnet.json, which scripts/deploy-testnet.sh writes and
+// which holds only public data.
 
-function optional(name: string, fallback: string): string {
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import dotenv from "dotenv";
+
+export const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+
+dotenv.config({ path: resolve(repoRoot, ".env"), quiet: true });
+
+interface DeploymentState {
+  token?: string;
+  token_mode?: string;
+  oracle_guard?: string;
+  rate_jar_vault?: string;
+  owner?: string;
+  keeper?: string;
+  family?: string;
+  cosigner_a?: string;
+  cosigner_b?: string;
+}
+
+function loadDeployment(): DeploymentState {
+  const file = resolve(repoRoot, "deployments/testnet.json");
+  if (!existsSync(file)) return {};
+  return JSON.parse(readFileSync(file, "utf8")) as DeploymentState;
+}
+
+const deployment = loadDeployment();
+
+function env(name: string, fallback = ""): string {
   const value = process.env[name];
   return value === undefined || value === "" ? fallback : value;
 }
 
+function resolvePath(path: string): string {
+  return resolve(repoRoot, path);
+}
+
 export const config = {
-  port: Number(optional("PORT", "8787")),
-  rpcUrl: optional("STELLAR_RPC_URL", "https://soroban-testnet.stellar.org"),
-  networkPassphrase: optional("STELLAR_NETWORK_PASSPHRASE", "Test SDF Network ; September 2015"),
-  enableDemoControls: optional("ENABLE_DEMO_CONTROLS", "false") === "true",
-  databasePath: optional("DATABASE_PATH", "server/data/ratejar.db"),
-  blobDir: optional("BLOB_DIR", "server/storage-blobs"),
+  port: Number(env("PORT", "8787")),
+  rpcUrl: env("STELLAR_RPC_URL", "https://soroban-testnet.stellar.org"),
+  networkPassphrase: env("STELLAR_NETWORK_PASSPHRASE", "Test SDF Network ; September 2015"),
+  explorerBase: "https://stellar.expert/explorer/testnet",
+
+  contracts: {
+    oracleGuard: env("ORACLE_GUARD_CONTRACT_ID", deployment.oracle_guard ?? ""),
+    vault: env("RATE_JAR_VAULT_CONTRACT_ID", deployment.rate_jar_vault ?? ""),
+    token: env("USDC_SAC_CONTRACT_ID", deployment.token ?? ""),
+  },
+  tokenMode: deployment.token_mode ?? "circle",
+
+  /** Signing keys: an env secret wins, else the named Stellar CLI identity. */
+  identities: {
+    keeper: { envVar: "KEEPER_SECRET_KEY", cliName: "ratejar-keeper" },
+    relayA: { envVar: "RELAY_A_SECRET_KEY", cliName: "ratejar-relay-a" },
+    relayB: { envVar: "RELAY_B_SECRET_KEY", cliName: "ratejar-relay-b" },
+    attestation: { envVar: "ATTESTATION_SECRET_KEY", cliName: "ratejar-keeper" },
+  },
+
+  relayIntervalMs: Number(env("RELAY_INTERVAL_MS", "60000")),
+  keeperIntervalMs: Number(env("KEEPER_INTERVAL_MS", "30000")),
+  enableKeeper: env("ENABLE_KEEPER", "true") === "true",
+  enableDemoControls: env("ENABLE_DEMO_CONTROLS", "false") === "true",
+  adminApiToken: env("ADMIN_API_TOKEN"),
+
+  databasePath: resolvePath(env("DATABASE_PATH", "server/data/ratejar.db")),
+  blobDir: resolvePath(env("BLOB_DIR", "server/storage-blobs")),
+  maxBlobBytes: Number(env("MAX_BLOB_BYTES", String(8 * 1024 * 1024))),
+
+  storageDriver: env("STORAGE_DRIVER", "local") as "local" | "supabase",
+  supabase: {
+    url: env("SUPABASE_URL"),
+    serviceRoleKey: env("SUPABASE_SERVICE_ROLE_KEY"),
+    bucket: env("SUPABASE_BUCKET", "ratejar-receipts"),
+  },
 } as const;
+
+export function contractsConfigured(): boolean {
+  return Boolean(config.contracts.oracleGuard && config.contracts.vault);
+}
