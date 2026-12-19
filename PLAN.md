@@ -126,12 +126,18 @@ Understated, institutional dark-mode fintech (Mercury / Linear / Wise dark-mode 
 - [x] Scaffold monorepo (`package.json`, `contracts/Cargo.toml` pinning `soroban-sdk = "30.0.0"`, `contracts/oracle_guard/`, `contracts/rate_jar_vault/`, `server/`, `web/`, `scripts/`, `.env.example`, `.gitignore`, `AGENTS.md`).
 - [x] Confirm clean install/check, mark Phase 1 done, stop with handoff and git commands.
 
-### [ ] PHASE 2 — Soroban contracts (`oracle_guard` + `rate_jar_vault`) and unit tests
+### [x] PHASE 2 — Soroban contracts (`oracle_guard` + `rate_jar_vault`) and unit tests
 
-- [ ] `contracts/oracle_guard`: `Sep40` + `SignedRelay` sources (Ed25519 via `ed25519_verify`), `get_validated_rate` handling `Option::None`, checked `i128` inversion for USD/PHP, median, staleness, max deviation, max jump, fail-closed `#[contracterror]` variants.
-- [ ] `contracts/rate_jar_vault`: `init` (re-init guarded), `create_jar`, `set_emergency_cosigners`, `deposit_to_jar(from: MuxedAddress, amount)` (`CAP-84`), `create_order` (splits == 10_000 bps), `cancel_order` (100% refund), permissionless `trigger_order` (applies `partner_spread_bps`, checks target OR deadline fallback + `min_effective_rate`, zero-stroop-loss split, emits `attestation_hash`), `claim_from_jar`, `record_receipt` (no duplicates, validates `replaces_hash`), `request_override` (+48h expiry), `approve_override` (tier-checked; one-time only, recurring splits untouched), `decline_or_expire_override`, `set_jar_recipient`, `emergency_freeze`. Emit events and extend TTLs.
-- [ ] Audit against Soroban pitfalls (auth, overflow, TTLs, panics, re-init) and write `cargo test` suites for every happy and failure path: target hit, ₱95 spike, stale feed, below floor, deadline `SendAtCurrent` and `Refund`, cancel refund, duplicate receipt + `replaces_hash`, Locked override blocked, Emergency 2-of-2 pass and over-cap fail, >48h expiry.
-- [ ] `cargo test` and `stellar contract build` pass with zero warnings; mark Phase 2 done; stop with handoff and git commands.
+> **Done 2026-12-19.** `stellar contract build` (CLI 30.0.1) passes with 0 warnings: oracle_guard.wasm 17,686 B, rate_jar_vault.wasm 35,946 B. 57 tests: 20 oracle_guard, 36 vault, 1 vault + real guard integration; clippy clean). Deviations from the original brief, with reasons:
+> - `init` → `__constructor`: it runs once, atomically at deploy, so there is no init call that could be repeated or front-run.
+> - `deposit_to_jar(from: MuxedAddress, jar: MuxedAddress, amount)`: the jar is picked from the **destination** `W...` address's mux id, not the sender's; `from` may also be muxed.
+> - CAP-88: contracts only see whole-second ledger time, so staleness, deadlines and the 48h expiry are in seconds (see `PREFLIGHT.md` §5).
+> - Guard errors are numbered from 100 and vault errors from 1–99, so a decoded `Error(Contract, #n)` always maps to exactly one error (e.g. `OracleJumpTooHigh` = #109).
+
+- [x] `contracts/oracle_guard`: `Sep40` + `SignedRelay` sources (Ed25519 via `ed25519_verify`), `get_validated_rate` handling `Option::None`, checked `i128` inversion for USD/PHP, median, staleness, max deviation, max jump, fail-closed `#[contracterror]` variants.
+- [x] `contracts/rate_jar_vault`: `init` (re-init guarded), `create_jar`, `set_emergency_cosigners`, `deposit_to_jar(from: MuxedAddress, amount)` (`CAP-84`), `create_order` (splits == 10_000 bps), `cancel_order` (100% refund), permissionless `trigger_order` (applies `partner_spread_bps`, checks target OR deadline fallback + `min_effective_rate`, zero-stroop-loss split, emits `attestation_hash`), `claim_from_jar`, `record_receipt` (no duplicates, validates `replaces_hash`), `request_override` (+48h expiry), `approve_override` (tier-checked; one-time only, recurring splits untouched), `decline_or_expire_override`, `set_jar_recipient`, `emergency_freeze`. Emit events and extend TTLs.
+- [x] Audit against Soroban pitfalls (auth, overflow, TTLs, panics, re-init) and write `cargo test` suites for every happy and failure path: target hit, ₱95 spike, stale feed, below floor, deadline `SendAtCurrent` and `Refund`, cancel refund, duplicate receipt + `replaces_hash`, Locked override blocked, Emergency 2-of-2 pass and over-cap fail, >48h expiry.
+- [x] `cargo test` and `stellar contract build` pass with zero warnings; mark Phase 2 done; stop with handoff and git commands.
 
 ### [ ] PHASE 3 — Testnet deployment, bindings, backend (`server/`) and smoke test
 

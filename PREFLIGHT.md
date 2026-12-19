@@ -8,7 +8,7 @@ Checked live on **2026-12-19** against Stellar Testnet (`https://soroban-testnet
 
 | Tool | Required | Found | Status |
 |---|---|---|---|
-| `stellar` CLI | 30.0.1 | **26.0.0** | ⚠ Upgrade needed (see below) |
+| `stellar` CLI | 30.0.1 | 30.0.1 (upgraded in Phase 2) | OK |
 | Node | 22.12+ | 22.14.0 | OK |
 | npm | — | 11.2.0 | OK |
 | rustc / cargo | stable | 1.95.0 / 1.95.0 | OK |
@@ -119,7 +119,15 @@ The SAC is deployed: `name` = `USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT
 
 ---
 
-## 5. Decisions needed before Phase 2
+## 5. CAP-88 millisecond close times — what contracts actually see
+
+Found during Phase 2. CAP-88 adds `closeTimeMs` to each ledger header (in `scpValue.ext`, strictly monotonic), but **contracts still read whole seconds**: `env.ledger().timestamp()` returns the whole-second `closeTime`, and `soroban-sdk` 30.0.0 has no millisecond accessor. Transaction time bounds, `minSeqAge` and claimable-balance predicates also stay in seconds. Sources: [Ledgers → Close time](https://developers.stellar.org/docs/learn/fundamentals/stellar-data-structures/ledgers#close-time), [CAP-88](https://github.com/stellar/stellar-protocol/blob/master/core/cap-0088.md).
+
+So on-chain staleness, order deadlines and the 48-hour override expiry are enforced in **seconds**. Milliseconds can be used only off-chain (keeper scheduling, UI countdowns read from ledger headers). The README must describe the CAP-88 track that way.
+
+---
+
+## 6. Decisions needed before Phase 2
 
 1. **Oracle fallback** for missing Reflector `PHP` — recommended option 1 (two signed relays + live Reflector adapter).
 2. **Kit version** — recommended `smart-account-kit@0.11.1` with stellar-accounts v0.8.0 contracts (instead of npm 0.8.0).

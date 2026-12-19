@@ -1251,6 +1251,7 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 name = "oracle_guard"
 version = "0.1.0"
 dependencies = [
+ "ed25519-dalek",
  "soroban-sdk",
 ]
 
@@ -1405,6 +1406,8 @@ dependencies = [
 name = "rate_jar_vault"
 version = "0.1.0"
 dependencies = [
+ "ed25519-dalek",
+ "oracle_guard",
  "soroban-sdk",
 ]
 
