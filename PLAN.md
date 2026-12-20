@@ -92,7 +92,9 @@ Smart-account Testnet contracts (OpenZeppelin stellar-accounts v0.8.0 set, verif
 
 ## 4. UI design system (strict for Phases 4 and 5)
 
-Understated, institutional dark-mode fintech (Mercury / Linear / Wise dark-mode quality). No neon purple/pink gradients, no glowing shadows, no decorative blobs, no emoji clutter.
+Understated, institutional dark-mode fintech (Mercury / Linear / Wise dark-mode quality), warmed by the logo's emerald and amber. No neon purple/pink gradients, no glowing shadows, no decorative blobs, no emoji clutter.
+
+**Brand.** Logo: `web/public/brand/ratejar-logo.png` — a deep emerald jar body (`#134237`) with a tilted warm amber lid (`#E08A2E`). The symbol is redrawn as vector in `web/src/components/BrandMark.tsx` with **no embedded lettering**. Anywhere a lockup is needed (sidebar header, mobile top bar, passkey wallet card, merchant upload header), `<BrandLockup />` puts the mark next to live HTML text "RateJar" in the brand sans. On dark surfaces the body uses `#22A07B` for contrast (`tone="dark"`, default); `tone="light"` keeps the original `#134237`. Favicon: `web/public/favicon.svg`, the mark on a `#11161F` rounded tile.
 
 **Palette (`@theme` tokens)**
 
@@ -103,12 +105,26 @@ Understated, institutional dark-mode fintech (Mercury / Linear / Wise dark-mode 
 | Elevated / input | `#171D29` |
 | Hairline border | `1px solid #232B3A` (hover `#313C50`) |
 | Text primary / secondary / muted | `#F3F5F8` / `#9AA4B2` / `#667085` |
+| Brand emerald (`brand`) | `#134237` — logo colour, dark surface tint only |
+| Brand emerald bright (`brand-bright`, `action`) | `#22A07B` — primary financial actions (canvas text), focus ring, mark on dark |
+| Brand amber (`amber`, `pending`) | `#E08A2E` — target-rate highlights, armed orders, pending states |
 | Verified / active | `#10B981` |
-| Pending / armed | `#F59E0B` |
 | Blocked / tampered | `#EF4444` |
-| Primary CTA | `#F3F5F8` with `#0A0D12` text, or slate-blue `#3B82F6` strictly for primary financial actions |
+| Primary CTA (non-financial) | `#F3F5F8` with `#0A0D12` text |
 
-**Typography:** `Inter` / system-ui sans + `JetBrains Mono` / ui-monospace. `font-variant-numeric: tabular-nums` on ALL prices, FX rates, balances, timestamps and Stellar addresses.
+**Typography.** One sans, `Inter`, for the wordmark, headings, navigation, buttons and body copy. One mono, `JetBrains Mono` with `tabular-nums` (`.num` / `.mono`), for FX rates, balances, percentages, timestamps, Stellar addresses and tx hashes (only the figure, not surrounding prose). Type scale tokens in `web/src/index.css`, shared by all views and the Judge drawer:
+
+| Token | Size / line-height / weight | Use |
+|---|---|---|
+| `text-wordmark` | 15 / 18 / 650, -0.01em | "RateJar" beside the mark |
+| `text-page-title` | 20 / 28 / 600, -0.015em | Page `h1` |
+| `text-card-title` | 14 / 20 / 600 | Card and modal titles |
+| `text-kpi` | 28 / 36 / 600, -0.03em (mono) | KPI figures, jar balances |
+| `text-body` | 14 / 20 | Body copy |
+| `text-cell` | 13 / 20 | Table cells, secondary lines |
+| `text-label` | 12 / 16 / 500 | Form and stat labels |
+| `text-badge` | 12 / 16 / 500 | Pills and badges |
+| `text-caption` | 11 / 16 | Fine print |
 
 **Layout:** slim fixed left sidebar (`232px` desktop; drawer / bottom nav on mobile) with `Overview`, `Family Jars`, `Receipts`, `Overrides`. Top bar: Testnet pill, role switcher (`OFW Sender` / `Family Member` / `Co-Signer`), passkey wallet chip, `Judge Playground` drawer trigger. `24px` card padding, `20px` grid gaps, crisp empty states, clean loading skeletons.
 
@@ -151,7 +167,7 @@ Understated, institutional dark-mode fintech (Mercury / Linear / Wise dark-mode 
 
 ### [x] PHASE 4 — Dark-mode fintech frontend (`web/`)
 
-> Done 2026-12-20. `npm run build` passes; views lazy-load (merchant page ~4 kB + core; the ~820 kB passkey SDK chunk loads only on use). Wallet layer: real passkey smart account via smart-account-kit 0.11.1 (stellar-accounts v0.8.0 build, kit relayer proxy -> OpenZeppelin Relayer Channels), used to claim from a jar after the owner links it as recipient; every other role action is signed by a server-held **Demo Testnet Key** (`/api/demo/act`, only with `ENABLE_DEMO_CONTROLS=true`, badged on each action; keys never reach the browser). Receipts use a per-file AES-256-GCM data key wrapped by a non-extractable per-jar key in IndexedDB; crypto-shred deletes the wrapped key. New server routes: `/api/state`, `/api/chain/receipt/:hash`, `/api/orders/:id/trigger`, `/api/notes`, `/api/demo/roles`, `/api/demo/act`. Checked live in the browser: deposit via `W...` address, encrypted receipt upload + on-chain record + "Verified On-Chain", decrypted preview, 1-byte tamper -> "Hash Mismatch — Altered File", mobile merchant page. Jars are family-defined: OFW sender creates only the jars needed (up to 8) from Family Jars, via a one-line prompt ("rent, groceries and medicine for Lola") that a transparent in-browser keyword planner (English + Tagalog, not AI) turns into editable jar/tier/split suggestions; the split seeds the padala form. `deploy-testnet.sh` takes `JARS=none` for an empty vault. Not yet clicked through: on-chain jar creation from the UI, passkey creation/claim (needs a platform authenticator), order creation, override request/approval, merchant upload.
+> Done 2026-12-20. `npm run build` passes; views lazy-load (merchant page ~4 kB + core; the ~820 kB passkey SDK chunk loads only on use). Wallet layer: real passkey smart account via smart-account-kit 0.11.1 (stellar-accounts v0.8.0 build, kit relayer proxy -> OpenZeppelin Relayer Channels), used to claim from a jar after the owner links it as recipient; every other role action is signed by a server-held **Demo Testnet Key** (`/api/demo/act`, only with `ENABLE_DEMO_CONTROLS=true`, badged on each action; keys never reach the browser). Receipts use a per-file AES-256-GCM data key wrapped by a non-extractable per-jar key in IndexedDB; crypto-shred deletes the wrapped key. New server routes: `/api/state`, `/api/chain/receipt/:hash`, `/api/orders/:id/trigger`, `/api/notes`, `/api/demo/roles`, `/api/demo/act`. Checked live in the browser: deposit via `W...` address, encrypted receipt upload + on-chain record + "Verified On-Chain", decrypted preview, 1-byte tamper -> "Hash Mismatch — Altered File", mobile merchant page. Jars are family-defined: OFW sender creates only the jars needed (up to 8) from Family Jars, via a one-line prompt ("rent, groceries and medicine for Lola") that a transparent in-browser keyword planner (English + Tagalog, not AI) turns into editable jar/tier/split suggestions; the split seeds the padala form. `deploy-testnet.sh` takes `JARS=none` for an empty vault. Brand refresh 2026-12-21: logo-derived emerald/amber tokens replace the earlier blue CTA and `#F59E0B` amber, `<BrandMark />`/`<BrandLockup />` + new favicon, and a shared type scale (see section 4). Not yet clicked through: on-chain jar creation from the UI, passkey creation/claim (needs a platform authenticator), order creation, override request/approval, merchant upload.
 
 - [x] `web/src/lib/crypto.ts`: Web Crypto `AES-256-GCM` encrypt/decrypt, per-jar key vault + crypto-shredding, `SHA-256` verification.
 - [x] `web/src/lib/stellar.ts`: `smart-account-kit` 0.11.1 passkey + OZ Relayer integration (with clearly badged `Demo Testnet Key` fallback when WebAuthn hardware is unavailable), typed contract helpers, Stellar Expert link builders.

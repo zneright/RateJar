@@ -2,10 +2,11 @@ import { ArrowRight, Check, Clock, FileText, ShieldCheck, X } from "lucide-react
 import { useEffect, useState } from "react";
 import { PageHeader } from "../components/Shell";
 import { Button, Card, DemoKeyBadge, EmptyState, Field, Modal, Pill, RoleNote, Skeleton, type Tone } from "../components/ui";
-import { api, errorText, type OverrideRequest } from "../lib/api";
+import { api, errorText, type Jar, type OverrideRequest } from "../lib/api";
 import { decrypt, encryptForJar, encryptNote } from "../lib/crypto";
 import { formatCountdown, formatTime, formatUsdc, parseAmount } from "../lib/format";
 import { defaultCategory, jarLabel, jarName } from "../lib/jars";
+import { JarGlyph, JarVessel } from "../components/JarVessel";
 import { useApp, useNow } from "../lib/store";
 
 const STATUS_TONE: Record<OverrideRequest["status"], Tone> = {
@@ -35,6 +36,7 @@ function RequestForm() {
   }, [jarsReady]);
   const units = parseAmount(amount);
   const sourceJar = jars.find((j) => j.id === source);
+  const targetJar = jars.find((j) => j.id === target);
   const valid = units !== null && units > 0n && source !== target && note.trim().length > 0;
 
   const submit = async () => {
@@ -100,6 +102,7 @@ function RequestForm() {
       <Field label="Amount (USDC)" hint={sourceJar && `Available ${formatUsdc(sourceJar.balance)} USDC`}>
         <input className="field" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
       </Field>
+      {sourceJar && targetJar && source !== target && <PourPreview from={sourceJar} to={targetJar} amount={units ?? 0n} />}
       <Field label="Why is this needed?" hint="Encrypted in your browser; only its SHA-256 goes on-chain.">
         <textarea className="field h-20 py-2" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
       </Field>
@@ -122,7 +125,7 @@ function RequestForm() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <DemoKeyBadge />
         <Button variant="primary" busy={step !== null} disabled={!valid || !config?.demoControls} onClick={submit}>
-          {step ?? "Request one-time override"}
+          {step ?? "Send request"}
         </Button>
       </div>
     </div>
@@ -187,6 +190,43 @@ function DetailModal({ request, onClose }: { request: OverrideRequest; onClose: 
 
 // ----- Queue ----------------------------------------------------------------------------
 
+/** Shows the one-time move as liquid leaving one jar and landing in another. */
+function PourPreview({ from, to, amount }: { from: Jar; to: Jar; amount: bigint }) {
+  const fromBefore = BigInt(from.balance);
+  const moved = amount > fromBefore ? fromBefore : amount;
+  const fromAfter = fromBefore - moved;
+  const toBefore = BigInt(to.balance);
+  const toAfter = toBefore + moved;
+  const scale = [fromBefore, toAfter, 1n].reduce((m, v) => (v > m ? v : m));
+  const level = (v: bigint) => (Number((v * 10_000n) / scale) / 10_000) * 0.85;
+  const short = amount > fromBefore;
+  const side = (jar: Jar, before: bigint, after: bigint) => (
+    <div className="flex flex-col items-center text-center">
+      <JarVessel fill={level(after)} tier={jar.tier} width={56} />
+      <span className="mt-2 text-label text-fg">{jarLabel(jar.kind)}</span>
+      <span className="num text-cell text-fg-3">
+        {formatUsdc(before)} → <span className="text-fg">{formatUsdc(after)}</span>
+      </span>
+    </div>
+  );
+  return (
+    <div className="rounded-lg border border-line bg-canvas/40 px-4 py-4">
+      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
+        {side(from, fromBefore, fromAfter)}
+        <div className="flex flex-col items-center gap-1 text-fg-3">
+          <span className={`num text-label ${short ? "text-blocked" : "text-amber"}`}>{formatUsdc(moved)}</span>
+          <ArrowRight className="size-4" />
+          <span className="text-caption">once</span>
+        </div>
+        {side(to, toBefore, toAfter)}
+      </div>
+      <p className={`mt-3 text-center text-caption ${short ? "text-blocked" : "text-fg-3"}`}>
+        {short ? `Only ${formatUsdc(fromBefore)} USDC is in ${jarLabel(from.kind)}.` : "A one-time move. Monthly splits and limits stay as they are."}
+      </p>
+    </div>
+  );
+}
+
 function QueueRow({ request }: { request: OverrideRequest }) {
   const { role, state, act, config } = useApp();
   const now = useNow(1000);
@@ -209,15 +249,21 @@ function QueueRow({ request }: { request: OverrideRequest }) {
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span className="num text-fg-3">#{request.id}</span>
           <span className="num font-medium">{formatUsdc(request.amount)} USDC</span>
-          <span className="text-fg-2">{jarName(state?.jars, request.sourceJarId)}</span>
+          <span className="inline-flex items-center gap-1.5 text-fg-2">
+            <JarGlyph size={14} tier={state?.jars.find((j) => j.id === request.sourceJarId)?.tier} />
+            {jarName(state?.jars, request.sourceJarId)}
+          </span>
           <ArrowRight className="size-3.5 text-fg-3" />
-          <span className="text-fg-2">{jarName(state?.jars, request.targetJarId)}</span>
+          <span className="inline-flex items-center gap-1.5 text-fg-2">
+            <JarGlyph size={14} tier={state?.jars.find((j) => j.id === request.targetJarId)?.tier} />
+            {jarName(state?.jars, request.targetJarId)}
+          </span>
           <Pill tone={request.status === "Pending" && left <= 0 ? "neutral" : STATUS_TONE[request.status]} dot>
             {request.status === "Pending" && left <= 0 ? "Expired (awaiting keeper)" : request.status}
           </Pill>
         </div>
         <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-fg-3">
-          <span className="num">Requested {formatTime(request.createdTs)}</span>
+          <span>Requested <span className="num">{formatTime(request.createdTs)}</span></span>
           {request.status === "Pending" && (
             <span className={`num inline-flex items-center gap-1 ${left < 6 * 3600 ? "text-pending" : ""}`}>
               <Clock className="size-3" /> {formatCountdown(left)} left
@@ -231,20 +277,20 @@ function QueueRow({ request }: { request: OverrideRequest }) {
         {pending && role === "ofw" && (
           <>
             <Button size="sm" variant="danger" busy={busy === "decline"} disabled={busy !== null || !config?.demoControls} onClick={() => run("decline", "decline_override", `Override #${request.id} declined`)}>
-              <X className="size-3.5" /> Decline
+              <X className="size-3.5" /> No
             </Button>
             <Button size="sm" variant="action" busy={busy === "approve"} disabled={busy !== null || !config?.demoControls} onClick={() => run("approve", "approve_override", `Override #${request.id} approved — executed once`)}>
-              <Check className="size-3.5" /> Approve once
+              <Check className="size-3.5" /> Yes, move it once
             </Button>
           </>
         )}
         {pending && role === "cosigner" && cosignerCanApprove && (
           <>
             <Button size="sm" variant="danger" busy={busy === "decline"} disabled={busy !== null || !config?.demoControls} onClick={() => run("decline", "decline_override", `Override #${request.id} declined`)}>
-              <X className="size-3.5" /> Decline
+              <X className="size-3.5" /> No
             </Button>
             <Button size="sm" variant="action" busy={busy === "approve"} disabled={busy !== null || !config?.demoControls} onClick={() => run("approve", "approve_override", `Override #${request.id} approved 2-of-2`)}>
-              <Check className="size-3.5" /> Approve 2-of-2
+              <Check className="size-3.5" /> Yes (both co-signers)
             </Button>
           </>
         )}
@@ -264,16 +310,16 @@ export function Overrides() {
     <>
       <PageHeader
         title="Overrides"
-        description="One-time jar-to-jar moves for real-life surprises. Approval executes once; recurring splits and limits stay unchanged."
+        description="Something came up? The family can ask to move money from one jar to another, one time. The OFW sender says yes or no. Requests expire after 48 hours."
       />
       <div className="grid gap-5 xl:grid-cols-[1fr_1.3fr]">
-        <Card title="Request an override">
+        <Card title="Ask to move money">
           {role === "family" ? <RequestForm /> : <RoleNote>Family members request overrides. Switch to <strong className="text-fg">Family Member</strong> to file one.</RoleNote>}
         </Card>
         <Card
-          title="Approval queue"
+          title="Requests to answer"
           padded={false}
-          action={<span className="num text-xs text-fg-3">{pending.length} pending</span>}
+          action={<span className="text-label text-fg-3"><span className="num">{pending.length}</span> pending</span>}
         >
           {role === "cosigner" && (
             <div className="border-b border-line px-6 py-3 text-xs text-fg-3">
@@ -283,7 +329,7 @@ export function Overrides() {
           {!overrides ? (
             <div className="space-y-3 p-6">{[0, 1].map((i) => <Skeleton key={i} className="h-12 w-full" />)}</div>
           ) : overrides.length === 0 ? (
-            <EmptyState icon={<ShieldCheck className="size-4" />} title="No override requests">
+            <EmptyState icon={<ShieldCheck className="size-4" />} title="No requests">
               Requests from the family show here with a 48-hour countdown.
             </EmptyState>
           ) : (

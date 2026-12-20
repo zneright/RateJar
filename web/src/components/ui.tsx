@@ -9,7 +9,7 @@ type Variant = "primary" | "action" | "secondary" | "ghost" | "danger";
 
 const VARIANTS: Record<Variant, string> = {
   primary: "bg-fg text-canvas hover:bg-white",
-  action: "bg-action text-white hover:bg-[#4b8ef7]",
+  action: "bg-action text-canvas hover:bg-[#2bb58b]",
   secondary: "bg-elevated text-fg border border-line hover:border-line-hover",
   ghost: "text-fg-2 hover:text-fg hover:bg-elevated",
   danger: "bg-elevated text-blocked border border-line hover:border-blocked/60",
@@ -24,7 +24,7 @@ export function Button({
   disabled,
   ...rest
 }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: "sm" | "md"; busy?: boolean }) {
-  const sizes = size === "sm" ? "h-8 px-3 text-[13px]" : "h-[38px] px-4 text-sm";
+  const sizes = size === "sm" ? "h-9 px-3 text-[13px] sm:h-8" : "h-11 px-4 text-sm sm:h-[38px]";
   return (
     <button
       className={`inline-flex items-center justify-center gap-2 rounded-lg font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${sizes} ${VARIANTS[variant]} ${className}`}
@@ -49,7 +49,7 @@ const TONES: Record<Tone, string> = {
 
 export function Pill({ tone = "neutral", dot, children, className = "" }: { tone?: Tone; dot?: boolean; children: ReactNode; className?: string }) {
   return (
-    <span className={`inline-flex h-6 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium whitespace-nowrap ${TONES[tone]} ${className}`}>
+    <span className={`inline-flex h-6 items-center gap-1.5 rounded-full border px-2.5 text-badge whitespace-nowrap ${TONES[tone]} ${className}`}>
       {dot && <span className="size-1.5 rounded-full bg-current" />}
       {children}
     </span>
@@ -81,7 +81,7 @@ export function Card({ title, action, children, className = "", padded = true }:
     <section className={`card ${className}`}>
       {(title || action) && (
         <header className="flex min-h-14 items-center justify-between gap-4 border-b border-line px-6 py-3">
-          <h2 className="text-sm font-semibold text-fg">{title}</h2>
+          <h2 className="text-card-title text-fg">{title}</h2>
           {action}
         </header>
       )}
@@ -168,7 +168,7 @@ export function Modal({ open, onClose, title, children, width = "max-w-lg" }: { 
         onMouseDown={(e) => e.stopPropagation()}
       >
         <header className="flex items-center justify-between border-b border-line px-6 py-4">
-          <h2 className="text-sm font-semibold">{title}</h2>
+          <h2 className="text-card-title">{title}</h2>
           <button type="button" onClick={onClose} aria-label="Close" className="rounded-md p-1 text-fg-3 hover:bg-elevated hover:text-fg">
             <X className="size-4" />
           </button>
@@ -191,10 +191,10 @@ export function Field({ label, hint, children }: { label: string; hint?: ReactNo
 
 export function Stat({ label, value, sub, loading }: { label: string; value: ReactNode; sub?: ReactNode; loading?: boolean }) {
   return (
-    <div className="card p-6">
-      <p className="text-xs font-medium text-fg-2">{label}</p>
-      {loading ? <Skeleton className="mt-3 h-8 w-36" /> : <p className="num mt-2 text-[28px] leading-9 font-semibold tracking-tight">{value}</p>}
-      <div className="mt-1 min-h-5 text-[13px] text-fg-3">{sub}</div>
+    <div className="card p-5 sm:p-6">
+      <p className="text-label text-fg-2">{label}</p>
+      {loading ? <Skeleton className="mt-3 h-8 w-36" /> : <p className="num mt-2 text-kpi">{value}</p>}
+      <div className="mt-1 min-h-5 text-cell text-fg-3">{sub}</div>
     </div>
   );
 }

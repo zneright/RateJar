@@ -17,9 +17,17 @@ import {
   RATE_SCALE,
 } from "../lib/format";
 import { jarLabel } from "../lib/jars";
+import { JarVessel } from "../components/JarVessel";
 import { loadDefaultSplit, normalizeSplits } from "../lib/jarPlanner";
 import { useApp, useNow } from "../lib/store";
 import { explorer } from "../lib/explorer";
+
+const STATUS_TEXT: Record<Order["status"], string> = {
+  Pending: "Waiting for rate",
+  Settled: "Sent to jars",
+  Refunded: "Refunded",
+  Cancelled: "Cancelled",
+};
 
 const STATUS_TONE: Record<Order["status"], Tone> = {
   Pending: "pending",
@@ -90,7 +98,7 @@ function RateChart({ target }: { target: bigint | null }) {
             domain={["dataMin", "dataMax"]}
             tickFormatter={(t: number) => new Date(t * 1000).toLocaleTimeString("en-PH", { hour: "2-digit", minute: "2-digit" })}
             stroke="#667085"
-            tick={{ fontSize: 11 }}
+            tick={{ fontSize: 11, fontFamily: "JetBrains Mono Variable, ui-monospace" }}
             tickLine={false}
             axisLine={{ stroke: "#232B3A" }}
           />
@@ -98,7 +106,7 @@ function RateChart({ target }: { target: bigint | null }) {
             domain={[lo - pad, hi + pad]}
             tickFormatter={(v: number) => v.toFixed(2)}
             stroke="#667085"
-            tick={{ fontSize: 11 }}
+            tick={{ fontSize: 11, fontFamily: "JetBrains Mono Variable, ui-monospace" }}
             tickLine={false}
             axisLine={false}
             width={48}
@@ -113,13 +121,36 @@ function RateChart({ target }: { target: bigint | null }) {
             wrapperStyle={{ fontSize: 12, color: "#9AA4B2" }}
           />
           {targetNum && (
-            <ReferenceLine y={targetNum} stroke="#3B82F6" strokeDasharray="4 4" label={{ value: `Target ₱${targetNum.toFixed(2)}`, fill: "#3B82F6", fontSize: 11, position: "insideTopRight" }} />
+            <ReferenceLine y={targetNum} stroke="#E08A2E" strokeDasharray="4 4" label={{ value: `Target ₱${targetNum.toFixed(2)}`, fill: "#E08A2E", fontSize: 11, fontFamily: "JetBrains Mono Variable, ui-monospace", position: "insideTopRight" }} />
           )}
           <Line type="stepAfter" dataKey="relay_a" stroke="#F3F5F8" strokeWidth={1.5} dot={false} connectNulls isAnimationActive={false} />
           <Line type="stepAfter" dataKey="relay_b" stroke="#9AA4B2" strokeWidth={1.5} dot={false} connectNulls isAnimationActive={false} />
         </LineChart>
       </ResponsiveContainer>
     </div>
+  );
+}
+
+// ----- How it works -----------------------------------------------------------
+
+function HowItWorks() {
+  const steps = [
+    { n: 1, title: "Pick your rate", text: "Say how much to send and the peso rate you want." },
+    { n: 2, title: "We wait and watch", text: "Your money stays locked. Two price sources check the rate all day." },
+    { n: 3, title: "It drops into jars", text: "When your rate comes, the money splits into Groceries, School and more." },
+  ];
+  return (
+    <ol className="mb-5 grid gap-px overflow-hidden rounded-[10px] border border-line bg-line sm:grid-cols-3">
+      {steps.map((step) => (
+        <li key={step.n} className="flex gap-3 bg-card px-5 py-4">
+          <span className="num flex size-6 shrink-0 items-center justify-center rounded-full border border-amber/40 text-label text-amber">{step.n}</span>
+          <div>
+            <p className="text-card-title">{step.title}</p>
+            <p className="text-cell text-fg-3">{step.text}</p>
+          </div>
+        </li>
+      ))}
+    </ol>
   );
 }
 
@@ -130,7 +161,7 @@ function CreateOrderForm({ midRate, onTarget }: { midRate: bigint | null; onTarg
   const jars = state?.jars ?? [];
   const [amount, setAmount] = useState("10");
   const [target, setTarget] = useState("");
-  const [spread, setSpread] = useState("100");
+  const [spread, setSpread] = useState("1");
   const [deadlineHours, setDeadlineHours] = useState("24");
   const [fallback, setFallback] = useState<"Refund" | "SendAtCurrent">("Refund");
   const [splits, setSplits] = useState<Record<number, string>>({});
@@ -150,7 +181,7 @@ function CreateOrderForm({ midRate, onTarget }: { midRate: bigint | null; onTarg
   }, [midRate, target]);
 
   const targetRate = parseAmount(target, 7);
-  const spreadBps = Number(spread);
+  const spreadBps = spread.trim() === "" ? NaN : Math.round(Number(spread) * 100);
   const amountUnits = parseAmount(amount);
   const splitTotal = jars.reduce((sum, jar) => sum + (Number(splits[jar.id]) || 0), 0);
   const effective = targetRate && Number.isFinite(spreadBps) ? applySpread(targetRate, spreadBps) : null;
@@ -193,7 +224,7 @@ function CreateOrderForm({ midRate, onTarget }: { midRate: bigint | null; onTarg
           fallback,
           attestationHash: attestation.hash,
         },
-        `Order armed at ₱${formatRate(targetRate!, 2)}`,
+        `Locked. It sends when $1 reaches ₱${formatRate(targetRate!, 2)}`,
       );
     } catch (error) {
       notify({ tone: "blocked", title: "Could not create order", detail: errorText(error) });
@@ -203,52 +234,53 @@ function CreateOrderForm({ midRate, onTarget }: { midRate: bigint | null; onTarg
   };
 
   if (role !== "ofw") {
-    return <RoleNote>Only the OFW sender creates padala orders. Switch the role to <strong className="text-fg">OFW Sender</strong> to arm one.</RoleNote>;
+    return <RoleNote>Only the OFW sender sends money. Tap <strong className="text-fg">OFW Sender</strong> at the top to try it.</RoleNote>;
   }
 
   return (
     <form onSubmit={submit} className="space-y-5">
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Amount (USDC)">
+        <Field label="How much to send (USDC)">
           <input className="field" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
         </Field>
-        <Field label="Target mid-market rate (₱ per $1)" hint={midRate ? `Live median ₱${formatRate(midRate)}` : undefined}>
+        <Field label="Send when $1 reaches (₱)" hint={midRate ? `Today $1 = ₱${formatRate(midRate, 2)}` : undefined}>
           <input className="field" inputMode="decimal" value={target} onChange={(e) => setTarget(e.target.value)} />
         </Field>
-        <Field label="Partner spread (bps)" hint="Cash-out partner's margin, max 1,000 bps.">
-          <input className="field" inputMode="numeric" value={spread} onChange={(e) => setSpread(e.target.value)} />
+        <Field label="Cash-out fee (%)" hint="What the cash-out partner keeps. Up to 10%.">
+          <input className="field" inputMode="decimal" value={spread} onChange={(e) => setSpread(e.target.value)} />
         </Field>
-        <Field label="Deadline (hours)">
+        <Field label="Wait up to (hours)" hint="Max 90 days.">
           <input className="field" inputMode="numeric" value={deadlineHours} onChange={(e) => setDeadlineHours(e.target.value)} />
         </Field>
       </div>
 
       <div className="grid grid-cols-2 gap-3 rounded-lg border border-line bg-elevated p-4 text-[13px]">
         <div>
-          <p className="text-fg-3">Mid-market target</p>
+          <p className="text-fg-3">Your rate</p>
           <p className="num mt-0.5 text-fg">{targetRate ? `₱${formatRate(targetRate)}` : "—"}</p>
         </div>
         <div>
-          <p className="text-fg-3">Effective after spread</p>
+          <p className="text-fg-3">After the fee</p>
           <p className="num mt-0.5 text-fg">{effective ? `₱${formatRate(effective)}` : "—"}</p>
         </div>
         <div>
-          <p className="text-fg-3">Estimated net PHP</p>
+          <p className="text-fg-3">Family gets about</p>
           <p className="num mt-0.5 text-fg">{netPhp ? `₱${formatFixed(netPhp)}` : "—"}</p>
         </div>
         <div>
-          <p className="text-fg-3">On-chain floor (min_effective_rate)</p>
+          <p className="text-fg-3" title="min_effective_rate, enforced by the contract">Lowest rate allowed</p>
           <p className="num mt-0.5 text-fg">{floor ? `₱${formatRate(floor)}` : "—"}</p>
         </div>
       </div>
 
       <fieldset>
-        <legend className="label">Jar split (must total 100%)</legend>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <legend className="label">Pour into jars (must total 100%)</legend>
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(96px,1fr))] gap-3">
           {jars.map((jar) => (
-            <label key={jar.id} className="block">
-              <span className="mb-1 block text-xs text-fg-3">{jarLabel(jar.kind)}</span>
-              <div className="relative">
+            <label key={jar.id} className="flex flex-col items-center rounded-lg border border-line bg-canvas/40 px-3 pt-3 pb-3">
+              <JarVessel fill={Math.min(100, Number(splits[jar.id]) || 0) / 100} tier={jar.tier} width={44} />
+              <span className="mt-2 mb-2 text-label text-fg-2">{jarLabel(jar.kind)}</span>
+              <div className="relative w-full">
                 <input
                   className="field pr-7"
                   inputMode="numeric"
@@ -260,20 +292,23 @@ function CreateOrderForm({ midRate, onTarget }: { midRate: bigint | null; onTarg
             </label>
           ))}
         </div>
-        <p className={`num mt-2 text-xs ${splitTotal === 100 ? "text-fg-3" : "text-blocked"}`}>Total {splitTotal}%</p>
+        <p className={`mt-2 text-label ${splitTotal === 100 ? "text-fg-3" : "text-blocked"}`}>
+          Total <span className="num">{splitTotal}%</span>
+          {splitTotal !== 100 && (splitTotal < 100 ? ` · ${100 - splitTotal}% still to pour` : ` · ${splitTotal - 100}% over`)}
+        </p>
       </fieldset>
 
       <fieldset>
-        <legend className="label">If the target isn't reached by the deadline</legend>
+        <legend className="label">If your rate doesn't come in time</legend>
         <div className="grid gap-2 sm:grid-cols-2">
           {(
             [
-              ["Refund", "Refund 100% to me"],
-              ["SendAtCurrent", "Send at the current rate (floor still applies)"],
+              ["Refund", "Give my money back"],
+              ["SendAtCurrent", "Send anyway at that day's rate"],
             ] as const
           ).map(([value, label]) => (
             <label key={value} className={`flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2.5 text-[13px] ${fallback === value ? "border-line-hover bg-elevated text-fg" : "border-line text-fg-2"}`}>
-              <input type="radio" name="fallback" checked={fallback === value} onChange={() => setFallback(value)} className="accent-[#3B82F6]" />
+              <input type="radio" name="fallback" checked={fallback === value} onChange={() => setFallback(value)} className="accent-[#22A07B]" />
               {label}
             </label>
           ))}
@@ -282,8 +317,8 @@ function CreateOrderForm({ midRate, onTarget }: { midRate: bigint | null; onTarg
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <DemoKeyBadge />
-        <Button type="submit" variant="action" busy={busy} disabled={!valid || !config?.demoControls}>
-          Lock funds &amp; arm order
+        <Button type="submit" variant="action" className="w-full sm:w-auto" busy={busy} disabled={!valid || !config?.demoControls}>
+          Lock money &amp; wait for my rate
         </Button>
       </div>
     </form>
@@ -314,71 +349,104 @@ function OrdersTable() {
   if (!orders) return <div className="space-y-3 p-6">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-10 w-full" />)}</div>;
   if (orders.length === 0) {
     return (
-      <EmptyState icon={<ListOrdered className="size-4" />} title="No padala orders yet">
-        Arm an order above. It settles automatically when the guarded USD/PHP rate reaches the target.
+      <EmptyState icon={<ListOrdered className="size-4" />} title="No orders yet">
+        Create one above. It sends by itself when your rate is reached.
       </EmptyState>
     );
   }
 
+  const actions = (order: Order) =>
+    order.status === "Pending" && (
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button size="sm" variant="ghost" busy={busy === `t${order.id}`} disabled={busy !== null} onClick={() => trigger(order)} title="Anyone can do this; it only sends if the rate is really there">
+          <Zap className="size-3.5" /> Check rate now
+        </Button>
+        {role === "ofw" && (
+          <Button
+            size="sm"
+            variant="danger"
+            busy={busy === `c${order.id}`}
+            disabled={busy !== null}
+            onClick={async () => {
+              setBusy(`c${order.id}`);
+              await act("cancel_order", { orderId: order.id }, `Order #${order.id} cancelled. All money returned.`);
+              setBusy(null);
+            }}
+          >
+            <Ban className="size-3.5" /> Cancel &amp; refund
+          </Button>
+        )}
+      </div>
+    );
+  const timeLeft = (order: Order) =>
+    order.status === "Pending" ? (
+      <span title={formatTime(order.deadlineTs)}>
+        <span className="num">{formatCountdown(order.deadlineTs - now)}</span> left, then {order.fallback === "Refund" ? "refund" : "send anyway"}
+      </span>
+    ) : (
+      <span className="num">{formatTime(order.deadlineTs)}</span>
+    );
+
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-[760px] text-left text-[13px]">
-        <thead className="text-xs text-fg-3">
-          <tr className="border-b border-line">
-            {["Order", "Amount", "Target", "Status", "Deadline", "Settled (mid / effective)", "Attestation", ""].map((h) => (
-              <th key={h} className="px-6 py-3 font-medium">{h}</th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {orders.map((order) => (
-            <tr key={order.id} className="border-b border-line last:border-0">
-              <td className="num px-6 py-3.5 text-fg-2">#{order.id}</td>
-              <td className="num px-6 py-3.5">{formatUsdc(order.amount)} USDC</td>
-              <td className="num px-6 py-3.5">₱{formatRate(order.targetRate, 2)}</td>
-              <td className="px-6 py-3.5"><Pill tone={STATUS_TONE[order.status]} dot>{order.status}</Pill></td>
-              <td className="num px-6 py-3.5 text-fg-2">
-                {order.status === "Pending" ? (
-                  <span title={formatTime(order.deadlineTs)}>{formatCountdown(order.deadlineTs - now)} · {order.fallback === "Refund" ? "refund" : "send"}</span>
-                ) : (
-                  formatTime(order.deadlineTs)
-                )}
-              </td>
-              <td className="num px-6 py-3.5">
-                {order.status === "Settled" ? `₱${formatRate(order.settledRate, 2)} / ₱${formatRate(order.effectiveRate, 2)}` : <span className="text-fg-3">—</span>}
-              </td>
-              <td className="px-6 py-3.5">
-                {order.attestationHash ? <span className="mono text-fg-3" title={order.attestationHash}>{order.attestationHash.slice(0, 10)}…</span> : "—"}
-              </td>
-              <td className="px-6 py-3.5">
-                {order.status === "Pending" && (
-                  <div className="flex justify-end gap-2">
-                    <Button size="sm" variant="ghost" busy={busy === `t${order.id}`} disabled={busy !== null} onClick={() => trigger(order)} title="Permissionless: anyone may trigger a valid order">
-                      <Zap className="size-3.5" /> Trigger
-                    </Button>
-                    {role === "ofw" && (
-                      <Button
-                        size="sm"
-                        variant="danger"
-                        busy={busy === `c${order.id}`}
-                        disabled={busy !== null}
-                        onClick={async () => {
-                          setBusy(`c${order.id}`);
-                          await act("cancel_order", { orderId: order.id }, `Order #${order.id} cancelled — 100% refunded`);
-                          setBusy(null);
-                        }}
-                      >
-                        <Ban className="size-3.5" /> Cancel &amp; refund
-                      </Button>
-                    )}
-                  </div>
-                )}
-              </td>
+    <>
+      {/* Phones: one card per order */}
+      <ul className="divide-y divide-line md:hidden">
+        {orders.map((order) => (
+          <li key={order.id} className="space-y-3 px-5 py-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="num text-card-title">{formatUsdc(order.amount)} USDC</p>
+                <p className="text-cell text-fg-3">
+                  Send at <span className="num text-fg-2">₱{formatRate(order.targetRate, 2)}</span> · <span className="num">#{order.id}</span>
+                </p>
+              </div>
+              <Pill tone={STATUS_TONE[order.status]} dot>{STATUS_TEXT[order.status]}</Pill>
+            </div>
+            <p className="text-cell text-fg-2">
+              {order.status === "Settled" ? (
+                <>
+                  Sent at <span className="num">₱{formatRate(order.settledRate, 2)}</span>, family got <span className="num">₱{formatRate(order.effectiveRate, 2)}</span> per $1
+                </>
+              ) : (
+                timeLeft(order)
+              )}
+            </p>
+            {actions(order)}
+          </li>
+        ))}
+      </ul>
+
+      {/* Larger screens: table */}
+      <div className="hidden overflow-x-auto md:block">
+        <table className="w-full min-w-[760px] text-left text-cell">
+          <thead className="text-label text-fg-3">
+            <tr className="border-b border-line">
+              {["Order", "Amount", "Send at", "Status", "Time", "Sent at (rate / after fee)", "Proof", ""].map((h) => (
+                <th key={h} className="px-6 py-3 font-medium">{h}</th>
+              ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+          </thead>
+          <tbody>
+            {orders.map((order) => (
+              <tr key={order.id} className="border-b border-line last:border-0">
+                <td className="num px-6 py-3.5 text-fg-2">#{order.id}</td>
+                <td className="num px-6 py-3.5">{formatUsdc(order.amount)} USDC</td>
+                <td className="num px-6 py-3.5">₱{formatRate(order.targetRate, 2)}</td>
+                <td className="px-6 py-3.5"><Pill tone={STATUS_TONE[order.status]} dot>{STATUS_TEXT[order.status]}</Pill></td>
+                <td className="px-6 py-3.5 text-fg-2">{timeLeft(order)}</td>
+                <td className="num px-6 py-3.5">
+                  {order.status === "Settled" ? `₱${formatRate(order.settledRate, 2)} / ₱${formatRate(order.effectiveRate, 2)}` : <span className="text-fg-3">—</span>}
+                </td>
+                <td className="px-6 py-3.5">
+                  {order.attestationHash ? <span className="num text-fg-3" title={`Travel-Rule attestation SHA-256: ${order.attestationHash}`}>{order.attestationHash.slice(0, 10)}…</span> : "—"}
+                </td>
+                <td className="px-6 py-3.5">{actions(order)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
   );
 }
 
@@ -398,7 +466,7 @@ export function Overview() {
     <>
       <PageHeader
         title="Overview"
-        description="Lock USDC, set a target USD/PHP rate, and let the vault split it into your family's jars when the guarded rate gets there."
+        description="Send money home when the peso rate is good. Pick the rate you want; when it comes, the money drops into your family's jars by itself."
         action={
           config?.contracts.vault && (
             <a href={explorer.contract(config.contracts.vault.id)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[13px] text-fg-2 hover:text-fg">
@@ -408,38 +476,46 @@ export function Overview() {
         }
       />
 
+      <HowItWorks />
+
       <div className="grid gap-5 md:grid-cols-3">
         <Stat
-          label="USD/PHP · dual-feed median"
+          label="Today's rate · $1 ="
           loading={!fx}
           value={mid ? `₱${formatRate(mid)}` : "—"}
           sub={
             fx && (
-              <span className="num">
-                {fx.relays.filter((q) => !q.simulated).length} signed relays
-                {state?.lastAccepted && ` · on-chain ₱${formatRate(state.lastAccepted.rate, 2)}`}
+              <span>
+                Checked by <span className="num">{fx.relays.filter((q) => !q.simulated).length}</span> price sources
+                {state?.lastAccepted && (
+                  <>
+                    {" · last used "}
+                    <span className="num">₱{formatRate(state.lastAccepted.rate, 2)}</span>
+                  </>
+                )}
                 {fx.demoMode !== "live" && <span className="text-pending"> · simulated {fx.demoMode}</span>}
               </span>
             )
           }
         />
-        <Stat label="Armed orders" loading={!state} value={pending.length} sub={pending.length ? `${formatUsdc(pending.reduce((s, o) => s + BigInt(o.amount), 0n))} USDC locked` : "Nothing locked"} />
-        <Stat label="Est. net PHP after spread" loading={!state || !fx} value={netPhp !== null ? `₱${formatFixed(netPhp)}` : "—"} sub="Armed orders at today's median" />
+        <Stat label="Waiting to send" loading={!state} value={pending.length} sub={pending.length ? `${formatUsdc(pending.reduce((s, o) => s + BigInt(o.amount), 0n))} USDC locked until the rate comes` : "Nothing waiting"} />
+        <Stat label="Family would get" loading={!state || !fx} value={netPhp !== null ? `₱${formatFixed(netPhp)}` : "—"} sub="If everything waiting sent at today's rate, after fees" />
       </div>
 
       <div className="mt-5 grid gap-5 xl:grid-cols-[1.35fr_1fr]">
         <Card
-          title="USD/PHP — signed relay quotes (24h)"
-          action={<span className="text-xs text-fg-3">Reflector Testnet has no PHP feed yet</span>}
+          className="order-2 xl:order-1"
+          title="Peso rate, last 24 hours"
+          action={<span className="text-caption text-fg-3" title="Reflector Testnet has no PHP feed yet">2 signed price sources</span>}
         >
           <RateChart target={target ?? lastTarget} />
         </Card>
-        <Card title="Create padala order">
+        <Card title="Send money (padala)" className="order-1 xl:order-2">
           <CreateOrderForm midRate={mid} onTarget={setTarget} />
         </Card>
       </div>
 
-      <Card title="Orders" className="mt-5" padded={false} action={state && <span className="num text-xs text-fg-3">{state.orders.length} total</span>}>
+      <Card title="Your orders" className="mt-5" padded={false} action={state && <span className="text-label text-fg-3"><span className="num">{state.orders.length}</span> total</span>}>
         <OrdersTable />
       </Card>
 

@@ -2,7 +2,9 @@
 // no wallet, no balances: the link only lets a merchant upload one encrypted
 // invoice for one jar and see its on-chain SHA-256.
 
-import { CheckCircle2, FileUp, Lock, ShieldAlert, Vault } from "lucide-react";
+import { CheckCircle2, FileUp, Lock, ShieldAlert } from "lucide-react";
+import { BrandLockup } from "../components/BrandMark";
+import { JarGlyph } from "../components/JarVessel";
 import { useEffect, useState } from "react";
 import { Button, Skeleton } from "../components/ui";
 import { api, errorText, type Category } from "../lib/api";
@@ -46,10 +48,10 @@ export function MerchantUpload({ token }: { token: string }) {
 
   return (
     <div className="flex min-h-screen flex-col items-center px-4 py-8 sm:py-14">
-      <div className="mb-6 flex items-center gap-2 text-fg-2">
-        <Vault className="size-4" />
-        <span className="text-sm font-medium">RateJar · Merchant invoice upload</span>
-      </div>
+      <header className="mb-6 flex flex-col items-center gap-1.5">
+        <BrandLockup />
+        <span className="text-label text-fg-3">Merchant invoice upload</span>
+      </header>
       <main className="card w-full max-w-md p-6">
         {link === null ? (
           <div className="space-y-3"><Skeleton className="h-6 w-2/3" /><Skeleton className="h-28 w-full" /></div>
@@ -75,9 +77,12 @@ export function MerchantUpload({ token }: { token: string }) {
           </div>
         ) : (
           <div className="space-y-5">
-            <div>
-              <h1 className="text-base font-semibold">Upload a {CATEGORY_LABEL[link.category].toLowerCase()} invoice</h1>
-              <p className="num mt-1 text-[13px] text-fg-3">Single use · expires {formatTime(link.expiresAt)}</p>
+            <div className="flex items-start gap-3">
+              <JarGlyph size={30} fill={0} className="mt-0.5" />
+              <div>
+              <h1 className="text-card-title">Upload a {CATEGORY_LABEL[link.category].toLowerCase()} invoice</h1>
+              <p className="mt-1 text-cell text-fg-3">Single use · expires <span className="num">{formatTime(link.expiresAt)}</span></p>
+              </div>
             </div>
             <label className="flex cursor-pointer flex-col items-center justify-center rounded-lg border border-dashed border-line-hover px-6 py-10 text-center hover:border-fg-3">
               <FileUp className="mb-2 size-5 text-fg-3" />

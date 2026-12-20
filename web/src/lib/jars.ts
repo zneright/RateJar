@@ -12,9 +12,9 @@ export const TIER_TONE: Record<Jar["tier"], Tone> = {
 };
 
 export const TIER_HELP: Record<Jar["tier"], string> = {
-  Locked: "Overrides always need the OFW sender's approval.",
-  Everyday: "One-time overrides need the OFW sender's approval.",
-  Emergency: "Capped monthly fast lane: OFW sender, or both family co-signers (2-of-2).",
+  Locked: "Locked: money here can only move if the OFW sender says yes.",
+  Everyday: "Everyday: the family can ask to move money; the OFW sender says yes once.",
+  Emergency: "Emergency: for urgent needs. The OFW sender, or two family co-signers together, can say yes up to a monthly limit.",
 };
 
 export const CATEGORIES: Category[] = ["GROCERIES", "TUITION", "UTILITIES", "MEDICAL", "OTHER"];

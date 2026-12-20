@@ -7,6 +7,7 @@ import { errorText } from "../lib/api";
 import { useApp } from "../lib/store";
 import { explorer, loadWallet, passkeySupported } from "../lib/explorer";
 import { shortAddress } from "../lib/format";
+import { BrandLockup } from "./BrandMark";
 import { Address, Button, Modal } from "./ui";
 
 export function WalletChip() {
@@ -47,6 +48,7 @@ export function WalletChip() {
       </button>
 
       <Modal open={open} onClose={() => setOpen(false)} title="Passkey wallet">
+        <BrandLockup subtitle="Seedless passkey smart account" className="mb-5" />
         {wallet ? (
           <div className="space-y-5">
             <div>

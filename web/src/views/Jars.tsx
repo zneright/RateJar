@@ -2,6 +2,7 @@ import { ArrowDownToLine, Fingerprint, Link2, PiggyBank, Plus, QrCode } from "lu
 import { QRCodeSVG } from "qrcode.react";
 import { useState } from "react";
 import { JarSetup } from "../components/JarSetup";
+import { JarVessel } from "../components/JarVessel";
 import { PageHeader } from "../components/Shell";
 import { Address, Button, Card, DemoKeyBadge, EmptyState, Field, Modal, Pill, Skeleton } from "../components/ui";
 import { api, errorText, type Category, type Jar } from "../lib/api";
@@ -81,7 +82,7 @@ function MerchantQrModal({ jar, onClose }: { jar: Jar; onClose: () => void }) {
 
 // ----- Jar card --------------------------------------------------------------
 
-function JarCard({ jar }: { jar: Jar }) {
+function JarCard({ jar, share, level }: { jar: Jar; share: number; level: number }) {
   const { role, act, wallet, state, config, notify, refresh } = useApp();
   const [amount, setAmount] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
@@ -117,32 +118,36 @@ function JarCard({ jar }: { jar: Jar }) {
     });
 
   return (
-    <section className="card flex flex-col">
-      <header className="flex items-start justify-between gap-3 border-b border-line px-6 py-4">
-        <div>
-          <h2 className="text-sm font-semibold">{jarLabel(jar.kind)}</h2>
-          <p className="mt-0.5 text-xs text-fg-3">Jar {jar.id}</p>
+    <section id={`jar-${jar.id}`} className="card flex scroll-mt-24 flex-col">
+      <header className="flex items-end gap-5 border-b border-line px-6 pt-5 pb-4">
+        <JarVessel fill={level} tier={jar.tier} width={72} />
+        <div className="min-w-0 flex-1 pb-1">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h2 className="text-card-title">{jarLabel(jar.kind)}</h2>
+              <p className="text-caption text-fg-3">
+                Jar <span className="num">{jar.id}</span> · <span className="num">{Math.round(share * 100)}%</span> of vault
+              </p>
+            </div>
+            <Pill tone={TIER_TONE[jar.tier]}>
+              <span title={TIER_HELP[jar.tier]}>{jar.tier}</span>
+            </Pill>
+          </div>
+          <p className="num mt-3 text-kpi">
+            {formatUsdc(jar.balance)} <span className="text-cell font-normal text-fg-3">USDC</span>
+          </p>
         </div>
-        <Pill tone={TIER_TONE[jar.tier]} className="cursor-help" >
-          <span title={TIER_HELP[jar.tier]}>{jar.tier}</span>
-        </Pill>
       </header>
 
       <div className="flex-1 space-y-5 p-6">
-        <div>
-          <p className="text-xs text-fg-2">Balance</p>
-          <p className="num mt-1 text-[28px] leading-9 font-semibold tracking-tight">
-            {formatUsdc(jar.balance)} <span className="text-sm font-normal text-fg-3">USDC</span>
-          </p>
-        </div>
 
         <div className="space-y-2 text-[13px]">
           <div className="flex items-center justify-between gap-3">
-            <span className="shrink-0 text-fg-3">Deposit address</span>
+            <span className="shrink-0 text-fg-3" title="CAP-84 muxed address: the vault plus this jar's number">Jar address</span>
             <Address value={jar.address} head={6} tail={8} />
           </div>
           <div className="flex items-center justify-between gap-3">
-            <span className="shrink-0 text-fg-3">Recipient</span>
+            <span className="shrink-0 text-fg-3">Pays out to</span>
             <span className="flex items-center gap-2">
               {passkeyRecipient && <Pill tone="verified">Your passkey</Pill>}
               <Address value={jar.recipient} head={4} tail={4} href={jar.recipient.startsWith("C") ? explorer.contract(jar.recipient) : explorer.account(jar.recipient)} />
@@ -153,13 +158,13 @@ function JarCard({ jar }: { jar: Jar }) {
         {isEmergency && cap > 0n && (
           <div>
             <div className="mb-1.5 flex justify-between text-xs">
-              <span className="text-fg-2">Fast lane, rolling 30 days</span>
+              <span className="text-fg-2">Emergency limit, last 30 days</span>
               <span className="num text-fg-2">{formatUsdc(usedNow)} / {formatUsdc(cap)} USDC</span>
             </div>
             <div className="h-1.5 overflow-hidden rounded-full bg-elevated">
               <div className={`h-full rounded-full ${pct >= 90 ? "bg-blocked" : pct >= 60 ? "bg-pending" : "bg-verified"}`} style={{ width: `${Math.min(pct, 100)}%` }} />
             </div>
-            <p className="mt-1.5 text-xs text-fg-3">Either the OFW sender or both family co-signers can approve within this cap.</p>
+            <p className="mt-1.5 text-xs text-fg-3">Up to this limit, the OFW sender or two family co-signers together can approve urgent moves.</p>
           </div>
         )}
       </div>
@@ -198,7 +203,7 @@ function JarCard({ jar }: { jar: Jar }) {
 
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="ghost" onClick={() => setQrOpen(true)}>
-            <QrCode className="size-3.5" /> Merchant QR
+            <QrCode className="size-3.5" /> Store QR
           </Button>
           {role === "ofw" && wallet && !passkeyRecipient && (
             <Button
@@ -222,6 +227,60 @@ function JarCard({ jar }: { jar: Jar }) {
   );
 }
 
+/** How full to draw a jar: the fullest jar sits at 85%, others in proportion. */
+function levelOf(jar: Jar, jars: Jar[]): number {
+  const max = jars.reduce((m, j) => (BigInt(j.balance) > m ? BigInt(j.balance) : m), 0n);
+  return max === 0n ? 0 : (Number((BigInt(jar.balance) * 10_000n) / max) / 10_000) * 0.85;
+}
+
+function shareOf(jar: Jar, jars: Jar[]): number {
+  const total = jars.reduce((sum, j) => sum + BigInt(j.balance), 0n);
+  return total === 0n ? 0 : Number((BigInt(jar.balance) * 10_000n) / total) / 10_000;
+}
+
+/** All jars standing on one shelf: the household budget at a glance. */
+function JarShelf({ jars }: { jars: Jar[] }) {
+  const total = jars.reduce((sum, j) => sum + BigInt(j.balance), 0n);
+  return (
+    <section className="card overflow-hidden" aria-label="Jar shelf">
+      <header className="flex items-baseline justify-between gap-4 px-6 pt-5">
+        <div>
+          <h2 className="text-card-title">The jar shelf</h2>
+          <p className="text-caption text-fg-3">Jars fill in proportion to each other; the fullest sets the scale.</p>
+        </div>
+        <p className="text-right">
+          <span className="text-label text-fg-3">In jars </span>
+          <span className="num text-card-title">{formatUsdc(total)}</span>
+          <span className="text-label text-fg-3"> USDC</span>
+        </p>
+      </header>
+      {/* One column per jar: vessel, its piece of shelf board, then its label.
+          Columns sit edge to edge so the board reads as one shelf per row. */}
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(68px,1fr))] gap-y-6 px-4 pt-6 pb-5">
+        {jars.map((jar) => {
+          const share = shareOf(jar, jars);
+          return (
+            <a
+              key={jar.id}
+              href={`#jar-${jar.id}`}
+              className="group flex flex-col items-center text-center"
+              aria-label={`${jarLabel(jar.kind)}: ${formatUsdc(jar.balance)} USDC, ${Math.round(share * 100)}% of the vault`}
+            >
+              <span className="w-full max-w-[84px] px-1.5 transition-transform duration-200 group-hover:-translate-y-1 motion-reduce:transition-none">
+                <JarVessel fill={levelOf(jar, jars)} tier={jar.tier} fluid />
+              </span>
+              <span className="h-2 w-full border-t border-line-hover bg-elevated" />
+              <span className="mt-3 text-label text-fg group-hover:underline">{jarLabel(jar.kind)}</span>
+              <span className="num text-cell text-fg-2">{formatUsdc(jar.balance)}</span>
+              <span className={`text-caption ${jar.tier === "Locked" ? "text-blocked" : jar.tier === "Emergency" ? "text-pending" : "text-fg-3"}`}>{jar.tier}</span>
+            </a>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
 export function Jars() {
   const { state, role } = useApp();
   const jars = state?.jars;
@@ -231,7 +290,7 @@ export function Jars() {
     <>
       <PageHeader
         title="Family Jars"
-        description="One vault, one CAP-84 muxed W… address per jar. Deposits route by the jar id inside the address."
+        description="Each jar holds money for one need, like groceries or school. Every jar has its own address (W…), so money sent there lands in the right jar."
         action={
           isOfw && jars && jars.length > 0 && jars.length < 8 ? (
             <Button variant="secondary" size="sm" onClick={() => setAdding(true)}>
@@ -258,7 +317,12 @@ export function Jars() {
           </div>
         )
       ) : (
-        <div className="grid gap-5 md:grid-cols-2">{jars.map((jar) => <JarCard key={jar.id} jar={jar} />)}</div>
+        <>
+          <JarShelf jars={jars} />
+          <div className="mt-5 grid gap-5 md:grid-cols-2">
+            {jars.map((jar) => <JarCard key={jar.id} jar={jar} share={shareOf(jar, jars)} level={levelOf(jar, jars)} />)}
+          </div>
+        </>
       )}
       <Modal open={adding} onClose={() => setAdding(false)} title="Add jars" width="max-w-3xl">
         <JarSetup onDone={() => setAdding(false)} />

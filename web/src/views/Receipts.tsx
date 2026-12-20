@@ -6,6 +6,7 @@ import { api, errorText, type Category, type ReceiptMeta } from "../lib/api";
 import { claimLinkKey, decrypt, dropLinkKey, encryptForJar, hasKey, pendingLinkTokens, sha256Hex, shredKey, type FileHeader } from "../lib/crypto";
 import { formatTime, formatUsdc, parseAmount, shortHash } from "../lib/format";
 import { CATEGORIES, CATEGORY_LABEL, defaultCategory, jarName } from "../lib/jars";
+import { JarGlyph } from "../components/JarVessel";
 import { useApp } from "../lib/store";
 import { explorer } from "../lib/explorer";
 
@@ -21,8 +22,8 @@ const VERIFY_VIEW: Record<Verification["status"], { tone: Tone; label: string }>
   checking: { tone: "neutral", label: "Checking…" },
   verified: { tone: "verified", label: "Verified On-Chain" },
   mismatch: { tone: "blocked", label: "Hash Mismatch — Altered File" },
-  unrecorded: { tone: "pending", label: "Not yet recorded on-chain" },
-  shredded: { tone: "neutral", label: "Crypto-shredded" },
+  unrecorded: { tone: "pending", label: "Not saved on-chain yet" },
+  shredded: { tone: "neutral", label: "Deleted (crypto-shredded)" },
   error: { tone: "pending", label: "Could not verify" },
 };
 
@@ -130,7 +131,7 @@ function UploadForm({ replaces, onDone }: { replaces?: ReceiptMeta; onDone: () =
       <div className="flex flex-wrap items-center justify-between gap-3">
         <DemoKeyBadge />
         <Button variant="primary" busy={step !== null} disabled={!file || units === null || !config?.demoControls} onClick={submit}>
-          <Lock className="size-4" /> {step ?? "Encrypt & record"}
+          <Lock className="size-4" /> {step ?? "Lock & save"}
         </Button>
       </div>
     </div>
@@ -221,7 +222,10 @@ function ReceiptRow({ receipt, revisionOf, onPreview, onRevise, onShred, version
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm font-medium">{CATEGORY_LABEL[receipt.category]}</span>
-          <span className="text-xs text-fg-3">· {jarName(state?.jars, receipt.jar_id)}</span>
+          <span className="inline-flex items-center gap-1 text-label text-fg-3">
+            <JarGlyph size={13} tier={state?.jars.find((j) => j.id === receipt.jar_id)?.tier} />
+            {jarName(state?.jars, receipt.jar_id)}
+          </span>
           <Pill tone={receipt.role === "Merchant" ? "action" : "neutral"}>{receipt.role}</Pill>
           {receipt.replaces_hash && <Pill>Revision</Pill>}
         </div>
@@ -245,11 +249,11 @@ function ReceiptRow({ receipt, revisionOf, onPreview, onRevise, onShred, version
             </Button>
             {role === "family" && (
               <Button size="sm" variant="ghost" onClick={onRevise}>
-                <FilePlus2 className="size-3.5" /> Revise
+                <FilePlus2 className="size-3.5" /> New version
               </Button>
             )}
             <Button size="sm" variant="ghost" className="text-fg-3 hover:text-blocked" onClick={onShred}>
-              <Flame className="size-3.5" /> Shred
+              <Flame className="size-3.5" /> Delete
             </Button>
           </>
         )}
@@ -313,7 +317,7 @@ export function Receipts() {
     <>
       <PageHeader
         title="Receipts"
-        description="Encrypted in your browser with AES-256-GCM. Only each file's SHA-256, jar, category and amount hint go on-chain."
+        description="Photos of bills and receipts, so everyone can see where the money went. Files are locked so only your family can open them; the blockchain keeps a fingerprint that proves nobody changed them."
         action={role === "family" && <Button variant="primary" onClick={() => setUploadOpen({})}><FileUp className="size-4" /> Upload receipt</Button>}
       />
 
@@ -372,13 +376,13 @@ export function Receipts() {
       )}
       {preview && <PreviewModal receipt={preview} onClose={() => setPreview(null)} />}
       {shredding && (
-        <Modal open onClose={() => setShredding(null)} title="Crypto-shred this receipt?">
+        <Modal open onClose={() => setShredding(null)} title="Delete this receipt for good?">
           <div className="space-y-4 text-[13px] text-fg-2">
             <p>This permanently destroys the decryption key in this browser and deletes the stored ciphertext. It cannot be undone.</p>
             <p>The SHA-256 on-chain stays as an append-only audit record that reveals nothing about the contents (R.A. 10173 / NPC AO 2020-032 erasure by key destruction).</p>
             <div className="flex justify-end gap-2 pt-2">
               <Button variant="ghost" onClick={() => setShredding(null)}>Keep</Button>
-              <Button variant="danger" busy={busy} onClick={shred}><Flame className="size-4" /> Shred permanently</Button>
+              <Button variant="danger" busy={busy} onClick={shred}><Flame className="size-4" /> Delete for good</Button>
             </div>
           </div>
         </Modal>

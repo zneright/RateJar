@@ -1,7 +1,8 @@
 // Application chrome: fixed 232px sidebar (bottom nav on mobile), top bar with
 // Testnet pill, role switcher, passkey wallet chip and Judge Playground trigger.
 
-import { FlaskConical, LayoutGrid, PiggyBank, Receipt, ShieldCheck, Vault, X } from "lucide-react";
+import { FlaskConical, LayoutGrid, PiggyBank, Receipt, ShieldCheck, X } from "lucide-react";
+import { BrandLockup } from "./BrandMark";
 import type { ReactNode } from "react";
 import { formatAgo, formatRate } from "../lib/format";
 import { Link, usePath } from "../lib/router";
@@ -12,20 +13,25 @@ import { WalletChip } from "./WalletChip";
 import { JudgeDrawer } from "./JudgeDrawer";
 
 const NAV = [
-  { to: "/", label: "Overview", icon: LayoutGrid },
-  { to: "/jars", label: "Family Jars", icon: PiggyBank },
-  { to: "/receipts", label: "Receipts", icon: Receipt },
-  { to: "/overrides", label: "Overrides", icon: ShieldCheck },
+  { to: "/", label: "Overview", short: "Home", icon: LayoutGrid },
+  { to: "/jars", label: "Family Jars", short: "Jars", icon: PiggyBank },
+  { to: "/receipts", label: "Receipts", short: "Receipts", icon: Receipt },
+  { to: "/overrides", label: "Overrides", short: "Requests", icon: ShieldCheck },
 ] as const;
 
-function NavItem({ to, label, icon: Icon, compact }: { to: string; label: string; icon: typeof LayoutGrid; compact?: boolean }) {
+function NavItem({ to, label, short, icon: Icon, compact }: { to: string; label: string; short: string; icon: typeof LayoutGrid; compact?: boolean }) {
   const path = usePath();
   const active = path === to;
   if (compact) {
     return (
-      <Link to={to} className={`flex flex-1 flex-col items-center gap-1 py-2 text-[11px] ${active ? "text-fg" : "text-fg-3"}`}>
-        <Icon className="size-5" />
-        {label}
+      <Link
+        to={to}
+        aria-current={active ? "page" : undefined}
+        className={`relative flex min-h-14 flex-1 flex-col items-center justify-center gap-1 text-caption font-medium ${active ? "text-fg" : "text-fg-3"}`}
+      >
+        {active && <span className="absolute top-0 h-0.5 w-8 rounded-full bg-brand-bright" />}
+        <Icon className={`size-5 ${active ? "text-brand-bright" : ""}`} />
+        {short}
       </Link>
     );
   }
@@ -48,13 +54,9 @@ function Sidebar() {
   return (
     <aside className="fixed inset-y-0 left-0 hidden w-[232px] flex-col border-r border-line bg-canvas lg:flex">
       <div className="flex h-16 items-center gap-2.5 px-5">
-        <div className="flex size-7 items-center justify-center rounded-md border border-line bg-card">
-          <Vault className="size-4" />
-        </div>
-        <div>
-          <p className="text-sm font-semibold leading-4">RateJar</p>
-          <p className="text-[11px] text-fg-3">Target-rate padala vault</p>
-        </div>
+        <Link to="/" aria-label="RateJar home" className="rounded-md">
+          <BrandLockup subtitle="Target-rate padala vault" />
+        </Link>
       </div>
       <nav className="flex flex-col gap-0.5 px-3 pt-2">
         {NAV.map((item) => (
@@ -86,7 +88,7 @@ function Sidebar() {
 function RoleSwitcher() {
   const { role, setRole } = useApp();
   return (
-    <div role="radiogroup" aria-label="Role" className="flex h-8 items-center rounded-lg border border-line bg-card p-0.5">
+    <div role="radiogroup" aria-label="Role" className="flex h-10 w-full items-center rounded-lg border border-line bg-card p-0.5 lg:h-8 lg:w-auto">
       {(Object.keys(ROLE_LABEL) as Role[]).map((value) => (
         <button
           key={value}
@@ -94,7 +96,7 @@ function RoleSwitcher() {
           role="radio"
           aria-checked={role === value}
           onClick={() => setRole(value)}
-          className={`h-full rounded-md px-2.5 text-[12px] font-medium whitespace-nowrap transition-colors xl:px-3 ${
+          className={`h-full flex-1 rounded-md px-2.5 text-[13px] font-medium whitespace-nowrap transition-colors lg:flex-none lg:text-[12px] xl:px-3 ${
             role === value ? "bg-elevated text-fg" : "text-fg-3 hover:text-fg-2"
           }`}
         >
@@ -113,8 +115,7 @@ function TopBar() {
         Stellar Testnet
       </Pill>
       <div className="flex items-center gap-2 lg:hidden">
-        <Vault className="size-4" />
-        <span className="text-sm font-semibold">RateJar</span>
+        <BrandLockup size={24} />
       </div>
       <div className="ml-auto flex items-center gap-2">
         <div className="hidden lg:block">
@@ -170,6 +171,27 @@ function Toasts() {
   );
 }
 
+const ROLE_HINT: Record<Role, string> = {
+  ofw: "you send money, fill jars and answer requests.",
+  family: "you spend from jars, upload receipts and ask for changes.",
+  cosigner: "with the other co-signer, you can OK urgent moves from the Emergency jar.",
+};
+
+/** Says who you are acting as, in plain words. Holds the role switcher on phones. */
+function RoleHint() {
+  const { role } = useApp();
+  return (
+    <div className="border-b border-line bg-card/60 px-4 py-2.5 sm:px-6">
+      <div className="mb-2 lg:hidden">
+        <RoleSwitcher />
+      </div>
+      <p className="text-cell text-fg-3">
+        Viewing as <span className="font-medium text-fg-2">{ROLE_LABEL[role]}</span>: {ROLE_HINT[role]}
+      </p>
+    </div>
+  );
+}
+
 export function Shell({ children }: { children: ReactNode }) {
   const { stateError, config } = useApp();
   return (
@@ -177,9 +199,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <Sidebar />
       <div className="lg:pl-[232px]">
         <TopBar />
-        <div className="border-b border-line px-4 py-2 lg:hidden">
-          <RoleSwitcher />
-        </div>
+        <RoleHint />
         {config && !config.demoControls && (
           <div className="border-b border-line bg-card px-6 py-2.5 text-[13px] text-fg-2">
             Read-only mode: demo signing is off on this server. Set <span className="mono">ENABLE_DEMO_CONTROLS=true</span> to act
@@ -193,7 +213,7 @@ export function Shell({ children }: { children: ReactNode }) {
         )}
         <main className="mx-auto max-w-[1240px] px-4 py-6 pb-24 sm:px-6 lg:py-8 lg:pb-10">{children}</main>
       </div>
-      <nav className="fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-canvas lg:hidden">
+      <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-canvas/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden">
         {NAV.map((item) => (
           <NavItem key={item.to} {...item} compact />
         ))}
@@ -208,7 +228,7 @@ export function PageHeader({ title, description, action }: { title: string; desc
   return (
     <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
       <div>
-        <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
+        <h1 className="text-page-title">{title}</h1>
         {description && <p className="mt-1 text-sm text-fg-2">{description}</p>}
       </div>
       {action}

@@ -2,9 +2,11 @@
 @import "@fontsource-variable/inter";
 @import "@fontsource-variable/jetbrains-mono";
 
-/* RateJar design tokens: understated institutional dark mode.
-   Semantic accents only — verified / pending / blocked — plus one restrained
-   blue reserved for primary financial actions. */
+/* RateJar design tokens — institutional dark mode, derived from the logo.
+   Brand: deep emerald jar body (#134237) and warm amber lid (#E08A2E).
+   Restraint: no gradients, glows, blobs or emoji. Colour carries meaning:
+   emerald = verified / active / primary financial action, amber = target
+   rate, armed and pending, red = blocked / tampered. */
 @theme {
   --color-canvas: #0a0d12;
   --color-card: #11161f;
@@ -16,13 +18,59 @@
   --color-fg-2: #9aa4b2;
   --color-fg-3: #667085;
 
-  --color-verified: #10b981;
-  --color-pending: #f59e0b;
-  --color-blocked: #ef4444;
-  --color-action: #3b82f6;
+  /* Brand */
+  --color-brand: #134237; /* logo emerald: dark surface tint only */
+  --color-brand-bright: #22a07b; /* logo emerald lifted for dark backgrounds */
+  --color-amber: #e08a2e; /* logo amber */
 
+  /* Semantic */
+  --color-verified: #10b981;
+  --color-pending: #e08a2e;
+  --color-blocked: #ef4444;
+  --color-action: #22a07b; /* primary financial actions; text on it is canvas */
+
+  /* One sans for everything (wordmark, headings, nav, buttons, body);
+     one mono, always tabular, for numbers, addresses and hashes. */
   --font-sans: "Inter Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono Variable", ui-monospace, "SFMono-Regular", monospace;
+
+  /* Type scale: use these instead of ad-hoc sizes. */
+  --text-wordmark: 15px;
+  --text-wordmark--line-height: 18px;
+  --text-wordmark--font-weight: 650;
+  --text-wordmark--letter-spacing: -0.01em;
+
+  --text-page-title: 20px;
+  --text-page-title--line-height: 28px;
+  --text-page-title--font-weight: 600;
+  --text-page-title--letter-spacing: -0.015em;
+
+  --text-card-title: 14px;
+  --text-card-title--line-height: 20px;
+  --text-card-title--font-weight: 600;
+  --text-card-title--letter-spacing: -0.005em;
+
+  --text-kpi: 28px;
+  --text-kpi--line-height: 36px;
+  --text-kpi--font-weight: 600;
+  --text-kpi--letter-spacing: -0.03em;
+
+  --text-body: 14px;
+  --text-body--line-height: 20px;
+
+  --text-cell: 13px;
+  --text-cell--line-height: 20px;
+
+  --text-label: 12px;
+  --text-label--line-height: 16px;
+  --text-label--font-weight: 500;
+
+  --text-badge: 12px;
+  --text-badge--line-height: 16px;
+  --text-badge--font-weight: 500;
+
+  --text-caption: 11px;
+  --text-caption--line-height: 16px;
 
   --radius-card: 10px;
 }
@@ -40,12 +88,17 @@
     min-height: 100vh;
   }
 
+  body {
+    font-size: var(--text-body);
+    line-height: var(--text-body--line-height);
+  }
+
   ::selection {
-    background: color-mix(in srgb, var(--color-action) 35%, transparent);
+    background: color-mix(in srgb, var(--color-brand-bright) 35%, transparent);
   }
 
   :focus-visible {
-    outline: 2px solid var(--color-action);
+    outline: 2px solid var(--color-brand-bright);
     outline-offset: 2px;
   }
 
@@ -57,9 +110,11 @@
 }
 
 @layer components {
-  /* Every price, rate, balance, timestamp and address. */
+  /* Every price, rate, balance, percentage, timestamp, address and hash. */
   .num {
+    font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
+    letter-spacing: -0.02em;
   }
 
   .mono {
@@ -76,7 +131,7 @@
 
   .field {
     width: 100%;
-    height: 38px;
+    height: 44px; /* comfortable tap target on phones */
     padding: 0 12px;
     background: var(--color-elevated);
     border: 1px solid var(--color-line);
@@ -87,20 +142,27 @@
     transition: border-color 120ms;
   }
 
+  @media (min-width: 640px) {
+    .field {
+      height: 38px;
+    }
+  }
+
   .field:hover {
     border-color: var(--color-line-hover);
   }
 
   .field:focus {
     outline: none;
-    border-color: var(--color-action);
+    border-color: var(--color-brand-bright);
   }
 
   .label {
     display: block;
     margin-bottom: 6px;
-    font-size: 12px;
-    font-weight: 500;
+    font-size: var(--text-label);
+    line-height: var(--text-label--line-height);
+    font-weight: var(--text-label--font-weight);
     color: var(--color-fg-2);
   }
 
@@ -124,5 +186,18 @@
 @media (prefers-reduced-motion: reduce) {
   .skeleton {
     animation: none;
+  }
+}
+
+/* Jar liquid rises and falls with the balance. */
+.jar-liquid {
+  transition:
+    y 600ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 600ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jar-liquid {
+    transition: none;
   }
 }
