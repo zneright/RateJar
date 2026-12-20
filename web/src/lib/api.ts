@@ -76,7 +76,7 @@ export interface RelayQuote {
 }
 
 export interface FxCurrent {
-  demoMode: "live" | "spike" | "stale";
+  demoMode: "live" | "spike" | "stale" | "fixed";
   relays: RelayQuote[];
   offChainMedian: { rate: string; display: string } | null;
   onChainLastAccepted: { rate: string; timestamp: string; sources_used: number } | null;
@@ -240,6 +240,9 @@ export const api = {
   demoAct: (role: DemoRole, method: string, args: Record<string, unknown>) =>
     request<TxResult & { demoSigner: true }>("/api/demo/act", json({ role, method, args })),
   demoFx: (mode: "spike" | "stale" | "restore") => request<{ fxMode: string }>(`/api/demo/fx/${mode}`, { method: "POST" }),
+  /** Both relays sign this rate (simulated) and submit it on-chain. */
+  demoFixedRate: (rate: string) =>
+    request<{ fxMode: string; relay: { source: string; txHash?: string; url?: string; error?: string }[] }>("/api/demo/fx/fixed", json({ rate })),
   demoTamper: (hash: string) =>
     request<{ simulated: true; tampered: boolean }>(`/api/demo/receipts/${hash}/tamper`, { method: "POST" }),
 };

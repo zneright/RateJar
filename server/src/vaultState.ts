@@ -153,10 +153,13 @@ let inflight: Promise<VaultSnapshot> | null = null;
 export async function vaultSnapshot(fresh = false): Promise<VaultSnapshot | null> {
   if (!contractsConfigured()) return null;
   if (!fresh && cached && Date.now() - cached.at < 4_000) return cached.value;
-  inflight ??= loadSnapshot().finally(() => {
-    inflight = null;
-  });
-  const value = await inflight;
+  // A fresh read must not join a load that started before the caller's write.
+  const load = fresh
+    ? loadSnapshot()
+    : (inflight ??= loadSnapshot().finally(() => {
+        inflight = null;
+      }));
+  const value = await load;
   cached = { at: Date.now(), value };
   return value;
 }

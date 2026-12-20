@@ -7,16 +7,9 @@ import { claimLinkKey, decrypt, dropLinkKey, encryptForJar, hasKey, pendingLinkT
 import { formatTime, formatUsdc, parseAmount, shortHash } from "../lib/format";
 import { CATEGORIES, CATEGORY_LABEL, defaultCategory, jarName } from "../lib/jars";
 import { JarGlyph } from "../components/JarVessel";
+import { verifyReceipt, type Verification } from "../lib/receiptVerify";
 import { useApp } from "../lib/store";
 import { explorer } from "../lib/explorer";
-
-type Verification =
-  | { status: "checking" }
-  | { status: "verified"; recordedTs: number }
-  | { status: "mismatch"; actual: string }
-  | { status: "unrecorded" }
-  | { status: "shredded" }
-  | { status: "error"; message: string };
 
 const VERIFY_VIEW: Record<Verification["status"], { tone: Tone; label: string }> = {
   checking: { tone: "neutral", label: "Checking…" },
@@ -27,18 +20,7 @@ const VERIFY_VIEW: Record<Verification["status"], { tone: Tone; label: string }>
   error: { tone: "pending", label: "Could not verify" },
 };
 
-/** Re-downloads the ciphertext, hashes it in the browser and compares with the chain. */
-async function verify(receipt: ReceiptMeta): Promise<Verification> {
-  if (receipt.shredded_at) return { status: "shredded" };
-  try {
-    const [bytes, { record }] = await Promise.all([api.receiptBlob(receipt.hash), api.onchainReceipt(receipt.hash)]);
-    const actual = await sha256Hex(bytes);
-    if (actual !== receipt.hash) return { status: "mismatch", actual };
-    return record ? { status: "verified", recordedTs: record.recordedTs } : { status: "unrecorded" };
-  } catch (error) {
-    return { status: "error", message: errorText(error) };
-  }
-}
+const verify = verifyReceipt;
 
 // ----- Upload -------------------------------------------------------------------
 

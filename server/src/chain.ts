@@ -105,6 +105,11 @@ export async function invoke<T = unknown>(
     const fn = (client as unknown as Record<string, ClientMethod>)[method];
     if (typeof fn !== "function") throw new Error(`Unknown contract method ${method}`);
     const tx = await fn.call(client, args);
+    // Surface a failed simulation as the contract's own error; otherwise the
+    // co-signer step below fails first with a generic "no auth entries" message.
+    if (tx.simulation && rpc.Api.isSimulationError(tx.simulation)) {
+      throw new ChainError(decode(tx.simulation.error), method);
+    }
     for (const coSigner of coSigners) {
       await tx.signAuthEntries({
         address: coSigner.publicKey(),
@@ -115,6 +120,7 @@ export async function invoke<T = unknown>(
     const hash = sent.sendTransactionResponse?.hash ?? sent.getTransactionResponse?.txHash ?? "";
     return { hash, url: txUrl(hash), result: unwrapResult(sent.result) as T };
   } catch (error) {
+    if (error instanceof ChainError) throw error;
     throw new ChainError(decode(error), method);
   }
 }

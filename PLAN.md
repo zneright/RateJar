@@ -179,17 +179,19 @@ Understated, institutional dark-mode fintech (Mercury / Linear / Wise dark-mode 
   - [x] `MerchantUpload` (`/upload/:token`): standalone mobile-first page, no sidebar/wallet chrome; single-use encrypted invoice upload returning on-chain `SHA-256` confirmation.
 - [x] `npm run build` in `web/` passes; mark Phase 4 done; stop with handoff, UI inspection steps and git commands.
 
-### [ ] PHASE 5 — Judge Playground drawer and end-to-end verification
+### [x] PHASE 5 — Judge Playground drawer and end-to-end verification
 
-- [ ] `web/src/components/JudgeDrawer.tsx` ("Testnet Verification Suite — Simulated Triggers Labeled") with 6 one-click proof cards showing live status, decoded RPC errors/results and Stellar Expert links:
-  1. [ ] Target rate hit (₱64.55) → auto-split (`W...` jars + Travel-Rule `SHA-256`)
-  2. [ ] Glitch spike (₱95.00) / stale feed → blocked (`oracle_guard` fails closed)
-  3. [ ] Deadline fallback (`SendAtCurrent` or `Refund`)
-  4. [ ] Over-cap pull ($500 vs $250 cap) → blocked (`SpendingLimitExceeded (#3221)`)
-  5. [ ] Receipt tamper detection (1-byte flip → `Hash Mismatch — Altered File` + Restore)
-  6. [ ] One-time family override (Pending ₱1,500 `Emergency → Utilities` + bill → approve once, base splits untouched)
-- [ ] *Optional stretch* (only if 1–6 pass with zero stability risk): compact `CAP-87` (`ML-DSA-65`) lock toggle via `@noble/post-quantum` for `emergency_freeze` / `set_jar_recipient` (disclose that outer tx envelopes remain Ed25519).
-- [ ] `cargo test` + full `npm run build` pass; mark Phase 5 done; stop with handoff, click-test checklist and git commands.
+> Done 2026-12-21. `JudgeDrawer.tsx` runs six one-click proofs (`web/src/lib/proofs.ts`) as real Testnet transactions signed with the badged Demo Testnet Keys, listing every step with its Stellar Expert link or decoded contract error; "Run all 6" runs them in sequence. All six passed live on Testnet. New simulated control: `POST /api/demo/fx/fixed` makes both relays sign a chosen rate (badged). Fixes found while testing: `invoke()` now surfaces the contract's simulation error before co-signing (it was masked as "no unsigned auth entries"), and a fresh `/api/state` no longer joins a snapshot load that started before the caller's write. Proof 4 uses the vault's on-chain Emergency limit (`FastLaneCapExceeded #27`); the smart-account `SpendingLimitExceeded #3221` path needs a passkey wallet with the spending-limit policy installed and is left as a follow-up. CAP-87 stretch not attempted.
+
+- [x] `web/src/components/JudgeDrawer.tsx` ("Testnet Verification Suite — Simulated Triggers Labeled") with 6 one-click proof cards showing live status, decoded RPC errors/results and Stellar Expert links:
+  1. [x] Target rate hit (₱64.55) → auto-split (`W...` jars + Travel-Rule `SHA-256`) — settled at ₱64.55 / ₱63.90 after 1% fee, 0.25 USDC to each `W...` jar
+  2. [x] Glitch spike (₱95.00) → blocked (`oracle_guard` fails closed) — `RateOutOfBounds (#110)`, test order refunded. Stale feed is a manual control (takes the guard's 15-minute staleness window)
+  3. [x] Deadline fallback (`SendAtCurrent` or `Refund`) — both verified: Refunded, and Settled at the day's rate
+  4. [x] Over-cap pull → blocked — Emergency limit 34 USDC, 38 USDC 2-of-2 approval refused with `FastLaneCapExceeded (#27)` (see note on #3221)
+  5. [x] Receipt tamper detection (1-byte flip → `Hash Mismatch — Altered File` + Restore → `Verified On-Chain`)
+  6. [x] One-time family override (₱1,500 = 23.37 USDC `Emergency → Utilities` + encrypted simulated bill → approved once, moved exactly once, tiers/limits/payout addresses/order splits unchanged, second approval refused `OverrideNotPending (#22)`)
+- [ ] *Optional stretch* (only if 1–6 pass with zero stability risk): compact `CAP-87` (`ML-DSA-65`) lock toggle via `@noble/post-quantum` for `emergency_freeze` / `set_jar_recipient` (disclose that outer tx envelopes remain Ed25519). Not attempted.
+- [x] `cargo test` (58 pass) + full `npm run build` pass; Phase 5 marked done.
 
 ### [ ] PHASE 6 — Security audit, honest `README.md`, fresh-clone readiness
 

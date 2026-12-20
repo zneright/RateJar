@@ -13,6 +13,8 @@
 // Demo controls (ENABLE_DEMO_CONTROLS=true only, always flagged `simulated`):
 //   spike — both relays sign PHP 95.00 to show the max-jump guard blocking it
 //   stale — relays stop submitting so the feed ages past max staleness
+//   fixed — both relays sign one chosen rate (e.g. PHP 64.55 to show a target
+//           being hit on demand); the rate is stored in demo_fx_rate
 //   live  — back to real quotes
 
 import { createHash } from "node:crypto";
@@ -27,7 +29,7 @@ const RELAY_DOMAIN = new TextEncoder().encode("RATEJAR-FX-V1");
 const SPIKE_RATE = 950_000_000n; // PHP 95.00
 
 export type RelayId = "relay_a" | "relay_b";
-export type DemoMode = "live" | "spike" | "stale";
+export type DemoMode = "live" | "spike" | "stale" | "fixed";
 
 interface Provider {
   name: string;
@@ -74,7 +76,19 @@ function relayKey(source: RelayId): Keypair {
 
 export function demoMode(): DemoMode {
   const mode = getSetting("demo_fx_mode");
-  return mode === "spike" || mode === "stale" ? mode : "live";
+  return mode === "spike" || mode === "stale" || mode === "fixed" ? mode : "live";
+}
+
+/** The rate both relays sign in "fixed" mode. */
+export function fixedRate(): bigint | null {
+  const value = getSetting("demo_fx_rate");
+  return value && /^\d+$/.test(value) ? BigInt(value) : null;
+}
+
+export function setFixedRate(rate: bigint): void {
+  if (!config.enableDemoControls) throw new Error("Demo controls are disabled");
+  setSetting("demo_fx_rate", rate.toString());
+  setSetting("demo_fx_mode", "fixed");
 }
 
 export function setDemoMode(mode: DemoMode): void {
@@ -134,6 +148,12 @@ async function fetchLive(source: RelayId): Promise<Quote> {
 export async function currentQuote(source: RelayId): Promise<Quote | null> {
   const mode = demoMode();
   if (mode === "stale") return null;
+  if (mode === "fixed") {
+    const rate = fixedRate();
+    if (rate !== null) {
+      return { source, provider: "demo target rate (simulated)", rate, observedAt: nowSeconds(), simulated: true, cached: false };
+    }
+  }
   if (mode === "spike") {
     return {
       source,

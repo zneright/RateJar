@@ -125,6 +125,7 @@ function TopBar() {
         <button
           type="button"
           onClick={() => setJudgeOpen(true)}
+          aria-label="Judge Playground"
           className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line px-3 text-[12px] font-medium whitespace-nowrap text-fg-2 transition-colors hover:border-line-hover hover:text-fg"
         >
           <FlaskConical className="size-3.5" />

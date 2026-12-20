@@ -19,6 +19,8 @@ import {
   quoteHistory,
   runRelayCycle,
   setDemoMode,
+  setFixedRate,
+  toScaled,
   type DemoMode,
 } from "./oracleRelay.js";
 import {
@@ -319,6 +321,16 @@ export function createApp() {
     res.json({ simulated: true, fxMode: demoMode() });
   });
 
+  /** Both relays sign one chosen rate (simulated), e.g. { "rate": "64.55" }. */
+  app.post("/api/demo/fx/fixed", requireDemo, async (req, res) => {
+    const rate = Number((req.body as { rate?: unknown })?.rate);
+    if (!Number.isFinite(rate) || rate < 40 || rate > 90) return void res.status(400).json({ error: "rate must be between 40 and 90 PHP" });
+    setFixedRate(toScaled(rate));
+    const relay = await runRelayCycle();
+    invalidateSnapshot();
+    res.json(json({ simulated: true, fxMode: "fixed", rate: toScaled(rate).toString(), relay }));
+  });
+
   app.post("/api/demo/fx/:mode", requireDemo, async (req, res) => {
     const mode = String(req.params.mode);
     const map: Record<string, DemoMode> = { spike: "spike", stale: "stale", restore: "live", live: "live" };
@@ -326,6 +338,7 @@ export function createApp() {
     if (!next) return void res.status(400).json({ error: "Mode must be spike, stale or restore" });
     setDemoMode(next);
     const relay = next === "stale" ? [] : await runRelayCycle();
+    invalidateSnapshot();
     res.json(json({ simulated: next !== "live", fxMode: next, relay }));
   });
 
