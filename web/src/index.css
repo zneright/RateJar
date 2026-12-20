@@ -1,0 +1,128 @@
+@import "tailwindcss";
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/jetbrains-mono";
+
+/* RateJar design tokens: understated institutional dark mode.
+   Semantic accents only — verified / pending / blocked — plus one restrained
+   blue reserved for primary financial actions. */
+@theme {
+  --color-canvas: #0a0d12;
+  --color-card: #11161f;
+  --color-elevated: #171d29;
+  --color-line: #232b3a;
+  --color-line-hover: #313c50;
+
+  --color-fg: #f3f5f8;
+  --color-fg-2: #9aa4b2;
+  --color-fg-3: #667085;
+
+  --color-verified: #10b981;
+  --color-pending: #f59e0b;
+  --color-blocked: #ef4444;
+  --color-action: #3b82f6;
+
+  --font-sans: "Inter Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, "SFMono-Regular", monospace;
+
+  --radius-card: 10px;
+}
+
+@layer base {
+  html {
+    background: var(--color-canvas);
+    color: var(--color-fg);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    color-scheme: dark;
+  }
+
+  body {
+    min-height: 100vh;
+  }
+
+  ::selection {
+    background: color-mix(in srgb, var(--color-action) 35%, transparent);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-action);
+    outline-offset: 2px;
+  }
+
+  input,
+  select,
+  textarea {
+    font: inherit;
+  }
+}
+
+@layer components {
+  /* Every price, rate, balance, timestamp and address. */
+  .num {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .mono {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.01em;
+  }
+
+  .card {
+    background: var(--color-card);
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-card);
+  }
+
+  .field {
+    width: 100%;
+    height: 38px;
+    padding: 0 12px;
+    background: var(--color-elevated);
+    border: 1px solid var(--color-line);
+    border-radius: 8px;
+    color: var(--color-fg);
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+    transition: border-color 120ms;
+  }
+
+  .field:hover {
+    border-color: var(--color-line-hover);
+  }
+
+  .field:focus {
+    outline: none;
+    border-color: var(--color-action);
+  }
+
+  .label {
+    display: block;
+    margin-bottom: 6px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--color-fg-2);
+  }
+
+  .skeleton {
+    background: linear-gradient(90deg, var(--color-elevated) 0%, #1c2331 50%, var(--color-elevated) 100%);
+    background-size: 200% 100%;
+    animation: skeleton 1.4s ease-in-out infinite;
+    border-radius: 6px;
+  }
+}
+
+@keyframes skeleton {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton {
+    animation: none;
+  }
+}

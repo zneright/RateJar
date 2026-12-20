@@ -28,6 +28,7 @@ import {
   listReceipts,
   readCiphertext,
   setOnchainTx,
+  sha256Hex,
   shredReceipt,
   storeReceipt,
   toggleTamper,
@@ -35,6 +36,10 @@ import {
 } from "./receipts.js";
 import { MissingKeyError } from "./signers.js";
 import { blobs } from "./storage.js";
+import { DemoActionError, demoRoleAddresses, isDemoRole, runDemoAction } from "./demoActions.js";
+import { invalidateSnapshot, onchainReceipt, vaultSnapshot } from "./vaultState.js";
+import { dryRun, invoke as invokeContract } from "./chain.js";
+import { loadKeypair as loadKey } from "./signers.js";
 
 const HASH = /^[0-9a-f]{64}$/;
 
@@ -150,6 +155,31 @@ export function createApp() {
     res.json({ points: quoteHistory(nowSeconds() - hours * 3600) });
   });
 
+  // ----- Live vault state ------------------------------------------------------
+
+  app.get("/api/state", async (req, res) => {
+    const snapshot = await vaultSnapshot(req.query.fresh === "1");
+    if (!snapshot) return void res.status(503).json({ error: "Contracts not configured" });
+    res.json(snapshot);
+  });
+
+  app.get("/api/chain/receipt/:hash", async (req, res) => {
+    res.json({ record: await onchainReceipt(hashParam(req)) });
+  });
+
+  /** Permissionless trigger: anyone may fire a valid order; the keeper pays the fee. */
+  app.post("/api/orders/:id/trigger", async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id < 1) return void res.status(400).json({ error: "Invalid order id" });
+    const keeper = loadKey(config.identities.keeper);
+    const args = { order_id: BigInt(id) };
+    const sim = await dryRun(config.contracts.vault, "trigger_order", args, keeper);
+    if (!sim.ok) return void res.status(422).json({ error: sim.error.message, decoded: sim.error });
+    const sent = await invokeContract<{ tag: string }>(config.contracts.vault, "trigger_order", args, keeper);
+    invalidateSnapshot();
+    res.json({ hash: sent.hash, url: sent.url, outcome: sent.result?.tag ?? null });
+  });
+
   // ----- Attestations ----------------------------------------------------------
 
   app.post("/api/attestations", (req, res) => {
@@ -222,6 +252,28 @@ export function createApp() {
     res.json({ shredded: true });
   });
 
+  // ----- Encrypted override notes ---------------------------------------------
+  // AES-256-GCM ciphertext of a family note; only its SHA-256 goes on-chain
+  // (as the override's note_hash). Stored beside receipts, never listed.
+
+  app.post("/api/notes", raw, async (req, res) => {
+    if (!(req.body instanceof Buffer) || req.body.length < 28 || req.body.length > 64 * 1024) {
+      throw new ReceiptError("Send a note's AES-256-GCM ciphertext (max 64 KB)");
+    }
+    const bytes = new Uint8Array(req.body);
+    const hash = sha256Hex(bytes);
+    const declared = req.get("x-receipt-sha256")?.toLowerCase();
+    if (declared && declared !== hash) throw new ReceiptError("Uploaded bytes do not match the declared SHA-256", 422);
+    await blobs.put(hash, bytes);
+    res.status(201).json({ hash });
+  });
+
+  app.get("/api/notes/:hash", async (req, res) => {
+    const bytes = await blobs.get(hashParam(req));
+    if (!bytes) return void res.status(404).json({ error: "Note not found" });
+    res.type("application/octet-stream").set("Cache-Control", "no-store").send(Buffer.from(bytes));
+  });
+
   // ----- Merchant links ---------------------------------------------------------
 
   app.post("/api/merchant/links", requireAdmin, (req, res) => {
@@ -277,6 +329,17 @@ export function createApp() {
     res.json(json({ simulated: next !== "live", fxMode: next, relay }));
   });
 
+  app.get("/api/demo/roles", requireDemo, (_req, res) => {
+    res.json({ demoSigner: true, roles: demoRoleAddresses() });
+  });
+
+  /** Vault calls signed with server-held Demo Testnet Keys (badged in the UI). */
+  app.post("/api/demo/act", requireDemo, async (req, res) => {
+    const body = req.body as { role?: unknown; method?: unknown; args?: Record<string, unknown> };
+    if (!isDemoRole(body.role)) return void res.status(400).json({ error: "role must be owner, family or cosigner" });
+    res.json(await runDemoAction(body.role, String(body.method ?? ""), body.args ?? {}));
+  });
+
   app.post("/api/demo/receipts/:hash/tamper", requireDemo, async (req, res) => {
     res.json({ simulated: true, ...(await toggleTamper(hashParam(req))) });
   });
@@ -293,6 +356,7 @@ export function createApp() {
     }
     if (error instanceof ReceiptError) return void res.status(error.status).json({ error: error.message });
     if (error instanceof AttestationInputError) return void res.status(400).json({ error: error.message });
+    if (error instanceof DemoActionError) return void res.status(400).json({ error: error.message });
     if (error instanceof MissingKeyError) return void res.status(503).json({ error: error.message });
     const status = (error as { status?: number; statusCode?: number }).status ?? 500;
     if (status >= 500) console.error(error);

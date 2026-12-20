@@ -149,17 +149,19 @@ Understated, institutional dark-mode fintech (Mercury / Linear / Wise dark-mode 
 - [x] `scripts/smoke-demo.ts`: live end-to-end Testnet flow printing clickable Stellar Expert tx hashes.
 - [x] `server/` builds cleanly; mark Phase 3 done; stop with handoff (`.env`, OZ Relayer key, deploy and smoke-test steps) and git commands.
 
-### [ ] PHASE 4 — Dark-mode fintech frontend (`web/`)
+### [x] PHASE 4 — Dark-mode fintech frontend (`web/`)
 
-- [ ] `web/src/lib/crypto.ts`: Web Crypto `AES-256-GCM` encrypt/decrypt, per-jar key vault + crypto-shredding, `SHA-256` verification.
-- [ ] `web/src/lib/stellar.ts`: `smart-account-kit` v0.8.0 passkey + OZ Relayer integration (with clearly badged `Demo Testnet Key` fallback when WebAuthn hardware is unavailable), typed contract helpers, Stellar Expert link builders.
-- [ ] Views:
-  - [ ] `Overview` (`/`): 3 KPI cards (USD/PHP dual-feed median, Armed Orders, Est. Net PHP after spread), `recharts` rate chart with target line, Create Padala Order form, Active/Settled orders table + one-tap Cancel & Refund + explorer links.
-  - [ ] `Family Jars` (`/jars`): 2x2 cards (`Groceries`, `Tuition`, `Utilities`, `Emergency Buffer`), trust-tier pill, copyable `W...` address, fast-lane progress bar, Claim CTA, Generate Merchant QR modal (`qrcode.react` + `/upload/:token` + expiry).
-  - [ ] `Receipts` (`/receipts`): category filters, client-side encrypted dropzone, decrypted preview modal, live `Verified On-Chain` / `Hash Mismatch — Altered File` badges, `Attach Revised Invoice` (`replaces_hash`), Crypto-Shred Delete.
-  - [ ] `Overrides` (`/overrides`): role-aware family request form (optional encrypted bill) + OFW/Co-Signer approval queue with 48h countdown, decrypted bill preview, one-time Approve / Decline.
-  - [ ] `MerchantUpload` (`/upload/:token`): standalone mobile-first page, no sidebar/wallet chrome; single-use encrypted invoice upload returning on-chain `SHA-256` confirmation.
-- [ ] `npm run build` in `web/` passes; mark Phase 4 done; stop with handoff, UI inspection steps and git commands.
+> Done 2026-12-20. `npm run build` passes; views lazy-load (merchant page ~4 kB + core; the ~820 kB passkey SDK chunk loads only on use). Wallet layer: real passkey smart account via smart-account-kit 0.11.1 (stellar-accounts v0.8.0 build, kit relayer proxy -> OpenZeppelin Relayer Channels), used to claim from a jar after the owner links it as recipient; every other role action is signed by a server-held **Demo Testnet Key** (`/api/demo/act`, only with `ENABLE_DEMO_CONTROLS=true`, badged on each action; keys never reach the browser). Receipts use a per-file AES-256-GCM data key wrapped by a non-extractable per-jar key in IndexedDB; crypto-shred deletes the wrapped key. New server routes: `/api/state`, `/api/chain/receipt/:hash`, `/api/orders/:id/trigger`, `/api/notes`, `/api/demo/roles`, `/api/demo/act`. Checked live in the browser: deposit via `W...` address, encrypted receipt upload + on-chain record + "Verified On-Chain", decrypted preview, 1-byte tamper -> "Hash Mismatch — Altered File", mobile merchant page. Jars are family-defined: OFW sender creates only the jars needed (up to 8) from Family Jars, via a one-line prompt ("rent, groceries and medicine for Lola") that a transparent in-browser keyword planner (English + Tagalog, not AI) turns into editable jar/tier/split suggestions; the split seeds the padala form. `deploy-testnet.sh` takes `JARS=none` for an empty vault. Not yet clicked through: on-chain jar creation from the UI, passkey creation/claim (needs a platform authenticator), order creation, override request/approval, merchant upload.
+
+- [x] `web/src/lib/crypto.ts`: Web Crypto `AES-256-GCM` encrypt/decrypt, per-jar key vault + crypto-shredding, `SHA-256` verification.
+- [x] `web/src/lib/stellar.ts`: `smart-account-kit` 0.11.1 passkey + OZ Relayer integration (with clearly badged `Demo Testnet Key` fallback when WebAuthn hardware is unavailable), typed contract helpers, Stellar Expert link builders.
+- [x] Views:
+  - [x] `Overview` (`/`): 3 KPI cards (USD/PHP dual-feed median, Armed Orders, Est. Net PHP after spread), `recharts` rate chart with target line, Create Padala Order form, Active/Settled orders table + one-tap Cancel & Refund + explorer links.
+  - [x] `Family Jars` (`/jars`): 2x2 cards (`Groceries`, `Tuition`, `Utilities`, `Emergency Buffer`), trust-tier pill, copyable `W...` address, fast-lane progress bar, Claim CTA, Generate Merchant QR modal (`qrcode.react` + `/upload/:token` + expiry).
+  - [x] `Receipts` (`/receipts`): category filters, client-side encrypted dropzone, decrypted preview modal, live `Verified On-Chain` / `Hash Mismatch — Altered File` badges, `Attach Revised Invoice` (`replaces_hash`), Crypto-Shred Delete.
+  - [x] `Overrides` (`/overrides`): role-aware family request form (optional encrypted bill) + OFW/Co-Signer approval queue with 48h countdown, decrypted bill preview, one-time Approve / Decline.
+  - [x] `MerchantUpload` (`/upload/:token`): standalone mobile-first page, no sidebar/wallet chrome; single-use encrypted invoice upload returning on-chain `SHA-256` confirmation.
+- [x] `npm run build` in `web/` passes; mark Phase 4 done; stop with handoff, UI inspection steps and git commands.
 
 ### [ ] PHASE 5 — Judge Playground drawer and end-to-end verification
 

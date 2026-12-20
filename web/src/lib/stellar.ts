@@ -1,0 +1,96 @@
+// Stellar integration for the browser.
+//
+// Passkey wallets: smart-account-kit 0.11.1 with the stellar-accounts v0.8.0
+// account build and the canonical Testnet WebAuthn verifier. Transactions are
+// fee-sponsored through the kit's relayer proxy, which fronts OpenZeppelin
+// Relayer Channels, so a passkey user never needs XLM.
+//
+// The passkey wallet is a C... smart account. In RateJar it can be linked as a
+// jar's recipient and then claim from that jar with a passkey signature.
+
+import { contract, nativeToScVal, Operation, rpc } from "@stellar/stellar-sdk";
+import { IndexedDBStorage, SmartAccountKit } from "smart-account-kit";
+
+import { TESTNET } from "./explorer";
+
+// Canonical stellar-accounts v0.8.0 Testnet deployment (see PREFLIGHT.md).
+const KIT_DEFAULTS = {
+  accountWasmHash: "c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1",
+  webauthnVerifier: "CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F",
+  relayerUrl: "https://smart-account-relayer-proxy.sdf-ecosystem.workers.dev",
+};
+
+const env = import.meta.env;
+
+let kitInstance: SmartAccountKit | null = null;
+
+export function kit(): SmartAccountKit {
+  kitInstance ??= new SmartAccountKit({
+    rpcUrl: TESTNET.rpcUrl,
+    networkPassphrase: TESTNET.networkPassphrase,
+    accountWasmHash: env.VITE_ACCOUNT_WASM_HASH || KIT_DEFAULTS.accountWasmHash,
+    webauthnVerifierAddress: env.VITE_WEBAUTHN_VERIFIER || KIT_DEFAULTS.webauthnVerifier,
+    relayerUrl: env.VITE_RELAYER_URL || KIT_DEFAULTS.relayerUrl,
+    rpName: "RateJar (Testnet)",
+    storage: new IndexedDBStorage(),
+  });
+  return kitInstance;
+}
+
+export interface PasskeyWallet {
+  contractId: string;
+}
+
+/** Restores a stored session without prompting. */
+export async function restorePasskeyWallet(): Promise<PasskeyWallet | null> {
+  const restored = await kit().connectWallet();
+  return restored ? { contractId: restored.contractId } : null;
+}
+
+export async function createPasskeyWallet(userName: string): Promise<PasskeyWallet> {
+  const result = await kit().createWallet("RateJar", userName, { autoSubmit: true });
+  if (result.submitResult && !result.submitResult.success) {
+    throw new Error(result.submitResult.error.message);
+  }
+  return { contractId: result.contractId };
+}
+
+export async function connectPasskeyWallet(): Promise<PasskeyWallet> {
+  const connected = await kit().connectWallet({ prompt: true });
+  if (!connected) throw new Error("No passkey wallet selected");
+  return { contractId: connected.contractId };
+}
+
+export async function disconnectPasskeyWallet(): Promise<void> {
+  await kit().disconnect();
+}
+
+/**
+ * Claim from a jar whose recipient is the connected passkey wallet. The vault
+ * calls `recipient.require_auth()`, which the smart account satisfies with the
+ * passkey; the relayer pays the fee.
+ */
+export async function claimWithPasskey(vaultId: string, jarId: number, amount: bigint): Promise<string> {
+  const server = new rpc.Server(TESTNET.rpcUrl);
+  const tx = await contract.AssembledTransaction.buildWithOp(
+    Operation.invokeContractFunction({
+      contract: vaultId,
+      function: "claim_from_jar",
+      args: [nativeToScVal(jarId, { type: "u64" }), nativeToScVal(amount, { type: "i128" })],
+    }),
+    {
+      contractId: vaultId,
+      networkPassphrase: TESTNET.networkPassphrase,
+      rpcUrl: TESTNET.rpcUrl,
+      server,
+      method: "claim_from_jar",
+      parseResultXdr: (value) => value,
+    },
+  );
+  if (tx.simulation && rpc.Api.isSimulationError(tx.simulation)) {
+    throw new Error(tx.simulation.error);
+  }
+  const result = await kit().signAndSubmit(tx);
+  if (!result.success) throw new Error(result.error.message);
+  return result.hash;
+}

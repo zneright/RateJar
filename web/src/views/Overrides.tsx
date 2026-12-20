@@ -1,0 +1,296 @@
+import { ArrowRight, Check, Clock, FileText, ShieldCheck, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { PageHeader } from "../components/Shell";
+import { Button, Card, DemoKeyBadge, EmptyState, Field, Modal, Pill, RoleNote, Skeleton, type Tone } from "../components/ui";
+import { api, errorText, type OverrideRequest } from "../lib/api";
+import { decrypt, encryptForJar, encryptNote } from "../lib/crypto";
+import { formatCountdown, formatTime, formatUsdc, parseAmount } from "../lib/format";
+import { defaultCategory, jarLabel, jarName } from "../lib/jars";
+import { useApp, useNow } from "../lib/store";
+
+const STATUS_TONE: Record<OverrideRequest["status"], Tone> = {
+  Pending: "pending",
+  Approved: "verified",
+  Declined: "blocked",
+  Expired: "neutral",
+};
+
+// ----- Request form (Family) ------------------------------------------------------
+
+function RequestForm() {
+  const { state, act, notify, config } = useApp();
+  const jars = state?.jars ?? [];
+  const [source, setSource] = useState(jars.find((j) => j.tier === "Emergency")?.id ?? jars[0]?.id ?? 1);
+  const [target, setTarget] = useState(jars.find((j) => j.kind === "Utilities")?.id ?? jars[1]?.id ?? 2);
+  const [amount, setAmount] = useState("");
+  const [note, setNote] = useState("");
+  const [bill, setBill] = useState<File | null>(null);
+  const [step, setStep] = useState<string | null>(null);
+  // Jars arrive asynchronously: pick Emergency -> Utilities once they do.
+  const jarsReady = jars.length > 0;
+  useEffect(() => {
+    if (!jarsReady) return;
+    setSource(jars.find((j) => j.tier === "Emergency")?.id ?? jars[0]!.id);
+    setTarget(jars.find((j) => j.kind === "Utilities")?.id ?? jars[1]?.id ?? jars[0]!.id);
+  }, [jarsReady]);
+  const units = parseAmount(amount);
+  const sourceJar = jars.find((j) => j.id === source);
+  const valid = units !== null && units > 0n && source !== target && note.trim().length > 0;
+
+  const submit = async () => {
+    if (!valid || !units) return;
+    try {
+      setStep("Encrypting note…");
+      const encryptedNote = await encryptNote(source, note.trim());
+      await api.putNote(encryptedNote.ciphertext, encryptedNote.hash);
+
+      let billHash: string | null = null;
+      if (bill) {
+        setStep("Encrypting bill…");
+        const encryptedBill = await encryptForJar(source, bill);
+        await api.uploadReceipt(encryptedBill.ciphertext, encryptedBill.hash, {
+          jarId: source,
+          category: defaultCategory(sourceJar?.kind ?? ""),
+          amountHint: units.toString(),
+        });
+        setStep("Recording bill hash…");
+        const recorded = await act(
+          "record_receipt",
+          { jarId: source, hash: encryptedBill.hash, amountHint: units.toString(), category: defaultCategory(sourceJar?.kind ?? ""), replacesHash: null },
+          "Bill hash recorded on-chain",
+        );
+        if (!recorded) return;
+        await api.markOnchain(encryptedBill.hash, recorded.hash);
+        billHash = encryptedBill.hash;
+      }
+
+      setStep("Submitting request…");
+      const done = await act(
+        "request_override",
+        { sourceJarId: source, targetJarId: target, amount: units.toString(), noteHash: encryptedNote.hash, billReceiptHash: billHash },
+        `Override requested: ${amount} USDC ${jarName(jars, source)} → ${jarName(jars, target)}`,
+      );
+      if (done) {
+        setAmount("");
+        setNote("");
+        setBill(null);
+      }
+    } catch (error) {
+      notify({ tone: "blocked", title: "Request failed", detail: errorText(error) });
+    } finally {
+      setStep(null);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-[1fr_auto_1fr] items-end gap-3">
+        <Field label="From jar">
+          <select className="field" value={source} onChange={(e) => setSource(Number(e.target.value))}>
+            {jars.map((jar) => <option key={jar.id} value={jar.id}>{jarLabel(jar.kind)} · {jar.tier}</option>)}
+          </select>
+        </Field>
+        <ArrowRight className="mb-2.5 size-4 text-fg-3" />
+        <Field label="To jar">
+          <select className="field" value={target} onChange={(e) => setTarget(Number(e.target.value))}>
+            {jars.map((jar) => <option key={jar.id} value={jar.id}>{jarLabel(jar.kind)}</option>)}
+          </select>
+        </Field>
+      </div>
+      <Field label="Amount (USDC)" hint={sourceJar && `Available ${formatUsdc(sourceJar.balance)} USDC`}>
+        <input className="field" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+      </Field>
+      <Field label="Why is this needed?" hint="Encrypted in your browser; only its SHA-256 goes on-chain.">
+        <textarea className="field h-20 py-2" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
+      </Field>
+      <Field label="Attach bill (optional)">
+        <input
+          type="file"
+          accept="image/*,application/pdf"
+          onChange={(e) => setBill(e.target.files?.[0] ?? null)}
+          className="block w-full text-[13px] text-fg-2 file:mr-3 file:h-8 file:rounded-md file:border file:border-line file:bg-elevated file:px-3 file:text-fg"
+        />
+      </Field>
+      {sourceJar && (
+        <p className="text-xs text-fg-3">
+          {sourceJar.tier === "Emergency"
+            ? "Emergency jar: the OFW sender, or both family co-signers together, can approve within the monthly fast-lane cap."
+            : `${sourceJar.tier} jar: needs the OFW sender's approval.`}{" "}
+          Requests expire after 48 hours and run once without changing recurring splits.
+        </p>
+      )}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <DemoKeyBadge />
+        <Button variant="primary" busy={step !== null} disabled={!valid || !config?.demoControls} onClick={submit}>
+          {step ?? "Request one-time override"}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+// ----- Detail (decrypted note + bill) ----------------------------------------------
+
+function DetailModal({ request, onClose }: { request: OverrideRequest; onClose: () => void }) {
+  const [note, setNote] = useState<string | null>(null);
+  const [bill, setBill] = useState<{ url: string; type: string; name: string } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let url: string | null = null;
+    (async () => {
+      try {
+        if (request.noteHash) {
+          const { data } = await decrypt(request.noteHash, await api.getNote(request.noteHash));
+          setNote(new TextDecoder().decode(data));
+        }
+        if (request.billReceiptHash) {
+          const { header, data } = await decrypt(request.billReceiptHash, await api.receiptBlob(request.billReceiptHash));
+          url = URL.createObjectURL(new Blob([data as BlobPart], { type: header.type }));
+          setBill({ url, type: header.type, name: header.name });
+        }
+      } catch (err) {
+        setError(errorText(err));
+      }
+    })();
+    return () => {
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [request]);
+
+  return (
+    <Modal open onClose={onClose} title={`Override #${request.id}`} width="max-w-xl">
+      <div className="space-y-4 text-[13px]">
+        <div>
+          <p className="label">Note (decrypted locally)</p>
+          <p className="rounded-lg border border-line bg-elevated p-3 whitespace-pre-wrap text-fg">{note ?? (error ? "—" : "Decrypting…")}</p>
+        </div>
+        {request.billReceiptHash && (
+          <div>
+            <p className="label">Attached bill</p>
+            {bill ? (
+              bill.type.startsWith("image/") ? (
+                <img src={bill.url} alt={bill.name} className="max-h-80 rounded-lg border border-line" />
+              ) : (
+                <iframe src={bill.url} title={bill.name} className="h-80 w-full rounded-lg border border-line" />
+              )
+            ) : (
+              <Skeleton className="h-40 w-full" />
+            )}
+          </div>
+        )}
+        {error && <p className="text-pending">{error}</p>}
+      </div>
+    </Modal>
+  );
+}
+
+// ----- Queue ----------------------------------------------------------------------------
+
+function QueueRow({ request }: { request: OverrideRequest }) {
+  const { role, state, act, config } = useApp();
+  const now = useNow(1000);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [detail, setDetail] = useState(false);
+  const source = state?.jars.find((j) => j.id === request.sourceJarId);
+  const left = request.expiresTs - now;
+  const pending = request.status === "Pending" && left > 0;
+  const cosignerCanApprove = source?.tier === "Emergency";
+
+  const run = async (key: string, method: string, success: string) => {
+    setBusy(key);
+    await act(method, { overrideId: request.id }, success);
+    setBusy(null);
+  };
+
+  return (
+    <li className="flex flex-col gap-4 px-6 py-4 lg:flex-row lg:items-center">
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="num text-fg-3">#{request.id}</span>
+          <span className="num font-medium">{formatUsdc(request.amount)} USDC</span>
+          <span className="text-fg-2">{jarName(state?.jars, request.sourceJarId)}</span>
+          <ArrowRight className="size-3.5 text-fg-3" />
+          <span className="text-fg-2">{jarName(state?.jars, request.targetJarId)}</span>
+          <Pill tone={request.status === "Pending" && left <= 0 ? "neutral" : STATUS_TONE[request.status]} dot>
+            {request.status === "Pending" && left <= 0 ? "Expired (awaiting keeper)" : request.status}
+          </Pill>
+        </div>
+        <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-fg-3">
+          <span className="num">Requested {formatTime(request.createdTs)}</span>
+          {request.status === "Pending" && (
+            <span className={`num inline-flex items-center gap-1 ${left < 6 * 3600 ? "text-pending" : ""}`}>
+              <Clock className="size-3" /> {formatCountdown(left)} left
+            </span>
+          )}
+          {request.billReceiptHash && <span className="inline-flex items-center gap-1"><FileText className="size-3" /> bill attached</span>}
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" variant="ghost" onClick={() => setDetail(true)}>Details</Button>
+        {pending && role === "ofw" && (
+          <>
+            <Button size="sm" variant="danger" busy={busy === "decline"} disabled={busy !== null || !config?.demoControls} onClick={() => run("decline", "decline_override", `Override #${request.id} declined`)}>
+              <X className="size-3.5" /> Decline
+            </Button>
+            <Button size="sm" variant="action" busy={busy === "approve"} disabled={busy !== null || !config?.demoControls} onClick={() => run("approve", "approve_override", `Override #${request.id} approved — executed once`)}>
+              <Check className="size-3.5" /> Approve once
+            </Button>
+          </>
+        )}
+        {pending && role === "cosigner" && cosignerCanApprove && (
+          <>
+            <Button size="sm" variant="danger" busy={busy === "decline"} disabled={busy !== null || !config?.demoControls} onClick={() => run("decline", "decline_override", `Override #${request.id} declined`)}>
+              <X className="size-3.5" /> Decline
+            </Button>
+            <Button size="sm" variant="action" busy={busy === "approve"} disabled={busy !== null || !config?.demoControls} onClick={() => run("approve", "approve_override", `Override #${request.id} approved 2-of-2`)}>
+              <Check className="size-3.5" /> Approve 2-of-2
+            </Button>
+          </>
+        )}
+        {pending && role === "cosigner" && !cosignerCanApprove && <span className="text-xs text-fg-3">Needs the OFW sender ({source?.tier} jar)</span>}
+      </div>
+      {detail && <DetailModal request={request} onClose={() => setDetail(false)} />}
+    </li>
+  );
+}
+
+export function Overrides() {
+  const { role, state } = useApp();
+  const overrides = state?.overrides;
+  const pending = overrides?.filter((o) => o.status === "Pending") ?? [];
+
+  return (
+    <>
+      <PageHeader
+        title="Overrides"
+        description="One-time jar-to-jar moves for real-life surprises. Approval executes once; recurring splits and limits stay unchanged."
+      />
+      <div className="grid gap-5 xl:grid-cols-[1fr_1.3fr]">
+        <Card title="Request an override">
+          {role === "family" ? <RequestForm /> : <RoleNote>Family members request overrides. Switch to <strong className="text-fg">Family Member</strong> to file one.</RoleNote>}
+        </Card>
+        <Card
+          title="Approval queue"
+          padded={false}
+          action={<span className="num text-xs text-fg-3">{pending.length} pending</span>}
+        >
+          {role === "cosigner" && (
+            <div className="border-b border-line px-6 py-3 text-xs text-fg-3">
+              Signing as both registered co-signers in one transaction (2-of-2), Emergency jar only.
+            </div>
+          )}
+          {!overrides ? (
+            <div className="space-y-3 p-6">{[0, 1].map((i) => <Skeleton key={i} className="h-12 w-full" />)}</div>
+          ) : overrides.length === 0 ? (
+            <EmptyState icon={<ShieldCheck className="size-4" />} title="No override requests">
+              Requests from the family show here with a 48-hour countdown.
+            </EmptyState>
+          ) : (
+            <ul className="divide-y divide-line">{overrides.map((o) => <QueueRow key={o.id} request={o} />)}</ul>
+          )}
+        </Card>
+      </div>
+    </>
+  );
+}

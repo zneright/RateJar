@@ -61,6 +61,11 @@ export const config = {
     relayA: { envVar: "RELAY_A_SECRET_KEY", cliName: "ratejar-relay-a" },
     relayB: { envVar: "RELAY_B_SECRET_KEY", cliName: "ratejar-relay-b" },
     attestation: { envVar: "ATTESTATION_SECRET_KEY", cliName: "ratejar-keeper" },
+    // Demo role keys (Testnet only), used by /api/demo/act when demo controls are on.
+    owner: { envVar: "OWNER_SECRET_KEY", cliName: "ratejar-deployer" },
+    family: { envVar: "FAMILY_SECRET_KEY", cliName: "ratejar-family" },
+    cosignerA: { envVar: "COSIGNER_A_SECRET_KEY", cliName: "ratejar-cosigner-a" },
+    cosignerB: { envVar: "COSIGNER_B_SECRET_KEY", cliName: "ratejar-cosigner-b" },
   },
 
   relayIntervalMs: Number(env("RELAY_INTERVAL_MS", "60000")),

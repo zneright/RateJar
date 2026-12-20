@@ -16,6 +16,8 @@
 # Environment:
 #   TOKEN_MODE=circle  (default) Circle Testnet USDC; fund via https://faucet.circle.com
 #   TOKEN_MODE=test    Issue a clearly labeled "TUSDC" test asset and mint it to the demo accounts
+#   JARS=none          Leave the vault without jars (the family creates them in the app);
+#                      default JARS=demo creates Groceries, Tuition, Utilities, Emergency
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -216,7 +218,11 @@ VAULT_ID=$(deploy_if_needed rate_jar_vault "$WASM_DIR/rate_jar_vault.wasm" \
   --owner "$DEPLOYER_G" --token "$TOKEN_ID" --oracle_guard "$GUARD_ID" --receipt_recorder "$KEEPER_G")
 info "rate_jar_vault  $VAULT_ID"
 
-if [[ "$(view "$VAULT_ID" jars)" == "[]" ]]; then
+# JARS=demo (default) creates the four demo jars the smoke test uses.
+# JARS=none leaves the vault empty so the family sets up its own jars in the app.
+if [[ "${JARS:-demo}" == "none" ]]; then
+  info "JARS=none: no jars created; set them up from Family Jars in the app"
+elif [[ "$(view "$VAULT_ID" jars)" == "[]" ]]; then
   # Emergency fast lane: 34 USDC per 30 days (about PHP 2,000).
   invoke "$VAULT_ID" $DEPLOYER create_jar --kind Groceries --tier Everyday --recipient "$FAMILY_G" --fast_lane_cap 0 >/dev/null
   invoke "$VAULT_ID" $DEPLOYER create_jar --kind Tuition --tier Locked --recipient "$FAMILY_G" --fast_lane_cap 0 >/dev/null
