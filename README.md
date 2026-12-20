@@ -1,0 +1,163 @@
+# RateJar
+
+**A target-rate *padala* (remittance) vault on Stellar Protocol 30 Testnet.**
+
+An overseas Filipino worker locks USDC and picks the peso rate they want. When a fail-closed, multi-source USD/PHP oracle guard confirms that rate, anyone can trigger the order, and the money splits on-chain into the family's budget jars (Groceries, Tuition, Utilities, Emergency), each with its own CAP-84 `W...` address. Family members get encrypted receipts and one-time override requests, and every transfer carries a Travel-Rule attestation hash. No personal data ever goes on-chain.
+
+Built for **Stellar Hacks: Full Orbit** (Protocol 30 "Bell"). Everything runs on **Testnet with test tokens only**.
+
+---
+
+## Live on Testnet
+
+| Contract | ID |
+|---|---|
+| `rate_jar_vault` | [`CBSXYEMQ35LA2ZQEIWXGMZBWK5ZGFND6NVMX5ZVCBPBJDV2PJPZSNY4U`](https://stellar.expert/explorer/testnet/contract/CBSXYEMQ35LA2ZQEIWXGMZBWK5ZGFND6NVMX5ZVCBPBJDV2PJPZSNY4U) |
+| `oracle_guard` | [`CADGF5ZOJKNOW7J56V7WREHPJZATVUXA37S3STPZOFSLVBTCYOHZYZSS`](https://stellar.expert/explorer/testnet/contract/CADGF5ZOJKNOW7J56V7WREHPJZATVUXA37S3STPZOFSLVBTCYOHZYZSS) |
+| TUSDC test token (SAC, clearly labeled test asset) | [`CCZMHHEBP62Q22M74VAXW7OPLPOAMKM7W4FI3ADEXASPCWIHP4TODVP3`](https://stellar.expert/explorer/testnet/contract/CCZMHHEBP62Q22M74VAXW7OPLPOAMKM7W4FI3ADEXASPCWIHP4TODVP3) |
+| Reflector Testnet Fiat (registered source) | [`CCSSOHTBL3LEWUCBBEB5NJFC2OKFRC74OWEIJIZLRJBGAAU4VMU5NV4W`](https://stellar.expert/explorer/testnet/contract/CCSSOHTBL3LEWUCBBEB5NJFC2OKFRC74OWEIJIZLRJBGAAU4VMU5NV4W) |
+
+All public addresses and WASM hashes are in [`deployments/testnet.json`](deployments/testnet.json).
+
+**Transactions from the Judge Playground run (2026-12-20):**
+
+| What happened | Transaction |
+|---|---|
+| Target ₱64.55 hit → order settled and split into 4 `W...` jars | [`953ebfec…`](https://stellar.expert/explorer/testnet/tx/953ebfecf846680aaaa5580d29fd64ffcf35cfa8155b24c3e645e1f7cd6f4c2e) |
+| ₱95 glitch blocked by the guard → test order cancelled, 100% refunded | [`ebff4cce…`](https://stellar.expert/explorer/testnet/tx/ebff4cce53bf78dd779ebfc039e181fea66932b4cb4eb454466eef13c2d9e254) |
+| Deadline passed → `Refund` fallback | [`d432e4f3…`](https://stellar.expert/explorer/testnet/tx/d432e4f36985765cdb75580d200ceb60e59483e0040bac6143e7ecb10c9b6af9) |
+| Deadline passed → `SendAtCurrent` fallback settled at the day's rate | [`afa79f46…`](https://stellar.expert/explorer/testnet/tx/afa79f4615a08cf0329a95818933001e40ad4c59839ba9289711a546bee8f072) |
+| Over-limit Emergency request declined after `FastLaneCapExceeded` | [`834b6e91…`](https://stellar.expert/explorer/testnet/tx/834b6e9142db231e710738f418807f53fed6e0a85dac61dbc24956f806e631d8) |
+| Encrypted bill fingerprint recorded on-chain | [`789d02b3…`](https://stellar.expert/explorer/testnet/tx/789d02b39002f9c263ea954bc67d641c24283fdd0e7d402e6373c99dabf73a5a) |
+| ₱1,500 family override approved once | [`e2cb3b2b…`](https://stellar.expert/explorer/testnet/tx/e2cb3b2b71a181b3b4b1b5d0c60582b639a15556e6b5c7512a92573d24ce5c43) |
+
+A blocked action has no transaction, by design: the guard refuses it during simulation, and the app shows the decoded contract error (for example `RateOutOfBounds (#110)`).
+
+---
+
+## Full Orbit '26 Mixtape mapping
+
+| Track | How RateJar uses it | Status |
+|---|---|---|
+| **CAP-84** muxed contract addresses | One vault; each jar is a `W...` address (vault `C...` + `u64` jar id). `deposit_to_jar` takes a `MuxedAddress`, keys storage by `.address()` and routes by `.id()`. | Live |
+| **CAP-88** millisecond close times | Oracle staleness (15 min), order deadlines and 48-hour override expiries are all ledger-time checks. The contracts read whole-second `ledger().timestamp()`, which is what Soroban exposes; faster closes make those checks fire sooner. | Live, second resolution |
+| **Smart accounts + passkeys + OZ Relayer Channels** (`smart-account-kit` 0.11.1, OpenZeppelin stellar-accounts v0.8.0) | Create or connect a passkey (WebAuthn) smart-account wallet; a linked jar recipient can claim with the passkey, fee-sponsored through the kit's relayer proxy (which fronts OZ Relayer Channels). | Wired; see disclosures |
+| **Multi-oracle SEP-40 guard** | `oracle_guard`: median of ≥2 sources, staleness, deviation, max jump, ₱40–₱90 sanity band, and a per-order effective-rate floor. Sources: two Ed25519-signed relays fed by two independent public FX APIs, plus the live Reflector adapter. | Live |
+| Emergency 2-of-2 co-signing | Both registered family co-signers (`G...` keys) must authorize an Emergency fast-lane pull, capped per 30 days. | Live (enforced in the vault) |
+| CAP-87 (ML-DSA-65) stretch | — | Not attempted |
+| `stellar registry` publish bonus | Command below. | Optional, not run |
+
+---
+
+## Quickstart
+
+Needs **Node 22.12+**. Git for Windows (Git Bash) is needed only for the deploy script.
+
+```bash
+git clone <this repo> ratejar && cd ratejar
+npm install
+npm run dev
+```
+
+Open **http://localhost:5173**. `npm run dev` starts the API (`:8787`) and the web app together. On first start the server creates its SQLite database (`server/data/ratejar.db`) and the encrypted blob folder (`server/storage-blobs/`); both are gitignored.
+
+Out of the box the app reads the **live Testnet deployment above** (balances, jars, orders, oracle rate). Signing is off, because a fresh clone has no keys.
+
+### Run the Judge Playground on your own deployment
+
+The proofs sign real Testnet transactions, so they need keys. The deploy script creates and Friendbot-funds its own Testnet identities in your Stellar CLI keystore (never in a file), deploys fresh contracts, and writes their public IDs to `deployments/testnet.json`.
+
+Also needs **stellar-cli 30.0.1** and Rust with the `wasm32v1-none` target.
+
+```bash
+TOKEN_MODE=test npm run deploy:testnet -- --fresh     # PowerShell: $env:TOKEN_MODE="test"; npm run deploy:testnet -- --fresh
+cp .env.example .env                                   # then set ENABLE_DEMO_CONTROLS=true
+npm run dev
+```
+
+Click **Judge Playground** (top bar), then **Run all 6** (about 2–3 minutes).
+
+### The six proofs
+
+| # | Proof | Passes when |
+|---|---|---|
+| 1 | **Target rate hit (₱64.55) → auto-split** | Order settles, each `W...` jar gets its share, the Travel-Rule SHA-256 is shown |
+| 2 | **Glitch spike (₱95.00) → blocked** | The guard refuses (`RateOutOfBounds #110`); the test order is refunded |
+| 3 | **Deadline fallback** (`Refund` or `Send anyway`) | After a 20-second deadline the order refunds, or settles at the day's rate |
+| 4 | **Over-limit pull → blocked** | A 2-of-2 approval above the Emergency limit is refused (`FastLaneCapExceeded #27`) |
+| 5 | **Receipt tamper detection** | One flipped byte shows `Hash Mismatch — Altered File`; Restore brings back `Verified On-Chain` |
+| 6 | **One-time family override (₱1,500)** | Moves exactly once; tiers, limits, payout addresses and order splits are unchanged; a second approval is refused |
+
+Every step shows its Stellar Expert link or its decoded contract error. Simulated steps carry a **Simulated** badge.
+
+### Other commands
+
+| Command | What it does |
+|---|---|
+| `npm run test:contracts` | 58 `cargo test` cases for both contracts |
+| `npm test` | Server tests for the RPC error decoder |
+| `npm run build` | Type-checks and builds server and web |
+| `npm run smoke` | 9-step live end-to-end Testnet flow from the terminal |
+
+---
+
+## How it works
+
+```
+OFW sender ──create_order──▶ rate_jar_vault ──peek_validated_rate──▶ oracle_guard
+                                  │                                   ▲   ▲   ▲
+     anyone / keeper ──trigger_order                       relay A ───┘   │   └── Reflector
+                                  │                        (signed)   relay B (signed)
+                                  ▼
+             W…jar 1   W…jar 2   W…jar 3   W…jar 4   (one vault, CAP-84 muxed slots)
+                │
+     family claims / overrides (Locked · Everyday · Emergency 2-of-2)
+```
+
+| Path | Contents |
+|---|---|
+| `contracts/oracle_guard` | Fail-closed USD/PHP guard (SEP-40 + Ed25519 signed relay quotes) |
+| `contracts/rate_jar_vault` | Jars, orders, receipts, overrides, attestation hashes |
+| `server/` | Express + TypeScript + SQLite: FX relays, keeper, RPC error decoder, encrypted blob store, merchant links |
+| `web/` | React 19 + Vite 8 + Tailwind v4: Overview, Family Jars, Receipts, Overrides, merchant upload, Judge Playground |
+| `scripts/` | Testnet deploy and smoke test |
+
+**What goes on-chain:** amounts, jar ids, enums (tier, category, uploader role), timestamps, and SHA-256 hashes (receipts, notes, bills, attestations). Never names, phone numbers, messages or files. Receipts and notes are encrypted in the browser (AES-256-GCM, per-jar keys) before upload.
+
+---
+
+## Business model
+
+- **Spread share:** RateJar shows the partner's cash-out spread up front (the `partner_spread_bps` the order commits to) and earns a small share from the cash-out partner on settled volume, never a hidden FX markup.
+- **Family plan:** a monthly fee for extra jars, more co-signers and merchant receipt links.
+- **Merchant receipts:** schools, utilities and pharmacies get single-use upload links, which a billing partner can pay for as a verified-invoice channel.
+
+Target users: OFW families who already budget remittances informally, and who lose money to sending on a bad-rate day.
+
+---
+
+## Optional: publish to the Stellar registry
+
+Not run for this submission. With [`stellar-registry-cli`](https://github.com/stellar-registry/cli) installed, the contracts can be published to the `unverified/` channel (the root registry needs governance):
+
+```bash
+stellar registry publish --wasm contracts/target/wasm32v1-none/release/rate_jar_vault.wasm \
+  --wasm-name unverified/rate-jar-vault --author ratejar-deployer --binver 0.1.0 --network testnet
+```
+
+Registry build verification (SEP-58) is still a work in progress, so a published WASM is not yet a verified build.
+
+---
+
+## Honest disclosures
+
+- **Testnet only, test tokens only.** The live deployment uses **TUSDC**, a test asset issued by the deploy script and labeled as such. `TOKEN_MODE=circle` switches to Circle Testnet USDC. Nothing here moves real money.
+- **Oracle sources.** Reflector Testnet does not publish PHP yet, so the USD/PHP median comes from **two Ed25519-signed relays run by this project's server**, fed by two independent public FX APIs (frankfurter.app / ECB reference rates, and open.er-api.com). Reflector stays registered and counts automatically if it adds PHP. A production version needs independently operated relays.
+- **Simulated triggers.** The ₱95 glitch, the forced ₱64.55 target price, the paused (stale) feed and the one-byte receipt tamper are demo controls. They only work with `ENABLE_DEMO_CONTROLS=true` and are badged **Simulated** in the UI. The bills and invoices the proofs upload are generated test documents.
+- **Demo Testnet Keys.** In demo mode, the server signs as the OFW sender, family member and co-signers using Testnet identities from the local Stellar CLI keystore. Real users would sign with their own passkey wallets.
+- **Smart accounts.** `smart-account-kit` 0.11.1 and the OpenZeppelin stellar-accounts contracts are **unaudited**. Per advisory **GHSA-jpg9-m7w4-c7wc**, RateJar never registers a `C...` contract address as a Delegated signer. The passkey claim path is implemented but was not exercised end-to-end with WebAuthn hardware in this build. The Emergency 2-of-2 rule is enforced by the vault itself, not by the OZ threshold policy, and **no spending-limit policy is installed**, so `SpendingLimitExceeded (#3221)` is not demonstrated; proof 4 shows the vault's own Emergency limit instead.
+- **Travel Rule.** The attestation is a stub: a signed off-chain record (purpose `FAMILY_SUPPORT`, partner id, hashed parties) whose SHA-256 is stored with the order. It is designed with BSP **Circular No. 1108**, **M-2023-042** and **Circular No. 1206**, and Coins.ph's Nov 19, 2026 self-custody cutoff, in mind. It is not a licensed VASP integration.
+- **Data privacy.** No PII on-chain, in line with the Philippine Data Privacy Act (**R.A. 10173**) and **NPC AO 2020-032**. Delete is a crypto-shred: the server deletes the ciphertext and the browser drops the jar key, while the on-chain hash stays as a meaningless fingerprint.
+- **Receipts.** Revisions are append-only (`replaces_hash`), in the spirit of BIR **RMC No. 98-2026** on e-invoices. Merchant invoices in the demo are simulated.
+- **US remittance excise.** The US 1% remittance excise tax (**IRC §4475**) applies to remittances paid in cash, money orders, cashier's checks and similar instruments; transfers funded from a bank account or a US-issued card are outside it. RateJar is a Testnet prototype and not tax advice.
+- **Not audited.** The contracts have unit and integration tests, not a security audit.

@@ -12,7 +12,9 @@
     "web"
   ],
   "scripts": {
-    "dev": "npm run dev -w server",
+    "dev": "node scripts/lib/dev.mjs",
+    "dev:server": "npm run dev -w server",
+    "dev:web": "npm run dev -w web",
     "check": "npm run check --workspaces --if-present && tsc --noEmit -p scripts/tsconfig.json",
     "build": "npm run build --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
