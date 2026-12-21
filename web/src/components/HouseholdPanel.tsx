@@ -2,16 +2,139 @@
 // and the OFW's one-tap "make these two the emergency co-signers".
 
 import { QRCodeSVG } from "qrcode.react";
-import { Fingerprint, ShieldCheck, UserPlus, UserRound, Users } from "lucide-react";
+import { Fingerprint, Mail, Share2, ShieldCheck, UserPlus, UserRound, Users } from "lucide-react";
 import { useState } from "react";
 import { api, errorText } from "../lib/api";
 import { useApp } from "../lib/store";
 import { ROLE_NAME } from "./AccountChip";
 import { Address, Button, Card, CopyButton, Modal, Pill } from "./ui";
 
+type Invite = { url: string; role: "family" | "cosigner"; expiresAt: number };
+
+const ROLE_CAN: Record<Invite["role"], string> = {
+  family: "see our jars, spend from them, upload receipts, and ask me to move money when a bill comes up",
+  cosigner: "together with one other co-signer, OK urgent money from the Emergency jar when I can't be reached",
+};
+
+/** The invite message, written for someone who has never used RateJar. */
+function inviteMessage(invite: Invite, householdName: string, senderName: string | null, recipient: string) {
+  const expires = new Date(invite.expiresAt * 1000).toLocaleDateString("en-PH", { month: "long", day: "numeric" });
+  const subject = `${senderName ?? "Your family"} invited you to ${householdName} on RateJar`;
+  const body = [
+    `Hi${recipient.trim() ? ` ${recipient.trim()}` : ""},`,
+    "",
+    "I'm using RateJar to send money home. It waits until the peso rate is good, then splits the padala into our family's jars (groceries, school, bills, emergencies).",
+    "",
+    `I added you as ${invite.role === "cosigner" ? "a co-signer" : "a family member"}. You'll be able to ${ROLE_CAN[invite.role]}.`,
+    "",
+    "To join (about one minute):",
+    `1. Open this link on your phone: ${invite.url}`,
+    "2. Tap \u201cCreate my account\u201d. No password, and no app to install.",
+    "3. Type your first name and tap Join.",
+    "",
+    `The link works once and expires on ${expires}.`,
+    "",
+    "RateJar runs on Stellar Testnet, so it's test money only for now.",
+    senderName ? `\n${senderName}` : "",
+  ].join("\n");
+  return { subject, body };
+}
+
+function InviteModal({ invite, householdName, senderName, onClose }: { invite: Invite | null; householdName: string; senderName: string | null; onClose: () => void }) {
+  const [email, setEmail] = useState("");
+  const [recipient, setRecipient] = useState("");
+  const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
+  const message = invite ? inviteMessage(invite, householdName, senderName, recipient) : null;
+  const mailto = message
+    ? `mailto:${encodeURIComponent(email.trim())}?subject=${encodeURIComponent(message.subject)}&body=${encodeURIComponent(message.body)}`
+    : "#";
+
+  return (
+    <Modal
+      open={invite !== null}
+      onClose={() => {
+        setEmail("");
+        setRecipient("");
+        onClose();
+      }}
+      title={invite?.role === "cosigner" ? "Invite a co-signer" : "Invite a family member"}
+      width="max-w-md"
+    >
+      {invite && message && (
+        <div className="space-y-5">
+          <p className="text-cell text-fg-2">
+            Send this link to the person you want in <strong className="text-fg">{householdName}</strong>. They open it, make their own account in one tap,
+            and join as {invite.role === "cosigner" ? "a co-signer" : "a family member"}. Nobody shares a password.
+          </p>
+
+          <section className="space-y-3 rounded-lg border border-line p-4">
+            <p className="flex items-center gap-2 text-card-title">
+              <Mail className="size-4 text-brand-bright" aria-hidden /> Send by email
+            </p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block">
+                <span className="label">Their first name (optional)</span>
+                <input className="field" name="invite-name" autoComplete="off" placeholder="e.g. Ana…" maxLength={40} value={recipient} onChange={(e) => setRecipient(e.target.value)} />
+              </label>
+              <label className="block">
+                <span className="label">Their email</span>
+                <input
+                  className="field"
+                  type="email"
+                  name="invite-email"
+                  autoComplete="off"
+                  spellCheck={false}
+                  inputMode="email"
+                  placeholder="ana@example.com…"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                />
+              </label>
+            </div>
+            <a
+              href={mailto}
+              className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-action px-4 text-sm font-medium text-on-action transition-colors hover:bg-action-hover sm:h-[38px]"
+            >
+              <Mail className="size-4" aria-hidden /> Open my email app
+            </a>
+            <p className="text-caption text-fg-3">
+              Opens your own email app with the invite written for you. RateJar doesn't send or keep their email address.
+            </p>
+          </section>
+
+          <div className="grid gap-2 sm:grid-cols-2">
+            {canShare && (
+              <Button
+                onClick={() => void navigator.share({ title: message.subject, text: message.body }).catch(() => undefined)}
+              >
+                <Share2 className="size-4" aria-hidden /> Share (Messenger, Viber, SMS…)
+              </Button>
+            )}
+            <div className={`flex items-center gap-2 rounded-lg border border-line bg-elevated px-3 py-1.5 ${canShare ? "" : "sm:col-span-2"}`}>
+              <span className="mono min-w-0 flex-1 truncate text-left text-caption text-fg-2">{invite.url}</span>
+              <CopyButton value={invite.url} label="Copy invite link" />
+            </div>
+          </div>
+
+          <details className="group rounded-lg border border-line">
+            <summary className="cursor-pointer list-none px-4 py-3 text-cell font-medium text-fg-2 hover:text-fg">Show QR code (they scan it with their phone camera)</summary>
+            <div className="px-4 pb-4">
+              <div className="mx-auto w-fit rounded-xl bg-white p-3">
+                <QRCodeSVG value={invite.url} size={184} />
+              </div>
+            </div>
+          </details>
+
+          <p className="text-caption text-fg-3">The link works once and expires in 7 days. Make a new one for each person.</p>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
 export function HouseholdPanel() {
-  const { household, members, account, state, act, notify, reloadMembers } = useApp();
-  const [invite, setInvite] = useState<{ url: string; role: "family" | "cosigner"; expiresAt: number } | null>(null);
+  const { household, members, account, state, act, notify, reloadMembers, profile } = useApp();
+  const [invite, setInvite] = useState<Invite | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   if (!household) return null;
   const isOfw = household.role === "ofw";
@@ -81,6 +204,24 @@ export function HouseholdPanel() {
         ))}
       </ul>
 
+      <details className="mt-4 rounded-lg border border-line">
+        <summary className="cursor-pointer list-none px-4 py-3 text-cell font-medium text-fg-2 hover:text-fg">What each role can do</summary>
+        <dl className="space-y-3 px-4 pb-4 text-cell">
+          <div>
+            <dt className="font-medium text-fg">OFW Sender (you, if you made this family)</dt>
+            <dd className="text-fg-2">Sends money at a target rate, sets up jars and the split, invites people, answers requests, and can freeze the vault.</dd>
+          </div>
+          <div>
+            <dt className="font-medium text-fg">Family Member</dt>
+            <dd className="text-fg-2">Sees the jars, spends from the jar they're the payout person for, uploads receipts, and asks to move money for a real bill.</dd>
+          </div>
+          <div>
+            <dt className="font-medium text-fg">Co-Signer (invite exactly two)</dt>
+            <dd className="text-fg-2">Together, the two can release money from the Emergency jar fast, up to the monthly limit, when the sender can't be reached.</dd>
+          </div>
+        </dl>
+      </details>
+
       {members.length < 2 && (
         <p className="mt-4 rounded-lg border border-line bg-elevated px-4 py-3 text-cell text-fg-2">
           {isOfw
@@ -104,24 +245,7 @@ export function HouseholdPanel() {
         </div>
       )}
 
-      <Modal open={invite !== null} onClose={() => setInvite(null)} title={invite?.role === "cosigner" ? "Invite a co-signer" : "Invite a family member"} width="max-w-sm">
-        {invite && (
-          <div className="space-y-4 text-center">
-            <div className="mx-auto w-fit rounded-xl bg-white p-3">
-              <QRCodeSVG value={invite.url} size={184} />
-            </div>
-            <p className="text-cell text-fg-2">
-              They scan this or open the link, make their own account, and join <strong className="text-fg">{household.name}</strong> as{" "}
-              {invite.role === "cosigner" ? "a co-signer" : "a family member"}.
-            </p>
-            <div className="flex items-center gap-2 rounded-lg border border-line bg-elevated px-3 py-2">
-              <span className="mono min-w-0 flex-1 truncate text-left text-caption text-fg-2">{invite.url}</span>
-              <CopyButton value={invite.url} label="Copy link" />
-            </div>
-            <p className="text-caption text-fg-3">Works once. Expires in 7 days.</p>
-          </div>
-        )}
-      </Modal>
+      <InviteModal invite={invite} householdName={household.name} senderName={profile?.name ?? null} onClose={() => setInvite(null)} />
     </Card>
   );
 }

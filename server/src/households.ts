@@ -83,11 +83,19 @@ export function isHousehold(vaultId: string): boolean {
   return Boolean(db.prepare("SELECT 1 FROM households WHERE vault_id = ?").get(vaultId));
 }
 
-/** Deploys the OFW's own vault. One household per owner. */
+/** Each household is its own vault deploy paid by the sponsor key, so cap them per owner. */
+export const MAX_HOUSEHOLDS_PER_OWNER = 5;
+
+/** Deploys a new vault for one of the OFW's families (an OFW may support several). */
 export async function createHousehold(owner: string, name: string) {
-  const existing = db.prepare("SELECT vault_id FROM households WHERE owner = ?").get(owner) as { vault_id: string } | undefined;
-  if (existing) throw new HouseholdError("You already have a household", 409);
   const title = cleanName(name);
+  const owned = db.prepare("SELECT name FROM households WHERE owner = ?").all(owner) as { name: string }[];
+  if (owned.length >= MAX_HOUSEHOLDS_PER_OWNER) {
+    throw new HouseholdError(`You can have up to ${MAX_HOUSEHOLDS_PER_OWNER} families on Testnet`, 409);
+  }
+  if (owned.some((h) => h.name.toLowerCase() === title.toLowerCase())) {
+    throw new HouseholdError(`You already have a family called "${title}". Pick another name.`, 409);
+  }
   const { vaultId, hash } = await deployVault(owner);
   const now = nowSeconds();
   db.prepare("INSERT INTO households (vault_id, owner, name, deploy_tx, created_at) VALUES (?, ?, ?, ?, ?)").run(

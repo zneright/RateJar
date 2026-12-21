@@ -11,11 +11,12 @@ import { formatUnits } from "../lib/format";
 import { useApp } from "../lib/store";
 import { Address, Button, Field, Modal, Pill } from "./ui";
 import { api } from "../lib/api";
+import { FamiliesList } from "./Families";
 
 export const ROLE_NAME = { ofw: "OFW Sender", family: "Family Member", cosigner: "Co-Signer" } as const;
 
 export function AccountChip() {
-  const { account, profile, household, households, selectHousehold, balance, signOut, reloadMe, config, notify } = useApp();
+  const { account, profile, household, balance, signOut, reloadMe, config, notify } = useApp();
   const [open, setOpen] = useState(false);
   const [funding, setFunding] = useState(false);
   const [name, setName] = useState("");
@@ -59,7 +60,7 @@ export function AccountChip() {
         </span>
         <span className="min-w-0">
           <span className="block truncate text-[13px] leading-4 font-medium text-fg">{display}</span>
-          <span className="block truncate text-[11px] leading-3.5 text-fg-3">{household ? ROLE_NAME[household.role] : "No household yet"}</span>
+          <span className="block truncate text-[11px] leading-3.5 text-fg-3">{household ? `${ROLE_NAME[household.role]} · ${household.name}` : "No family yet"}</span>
         </span>
         <ChevronDown className="size-3.5 shrink-0 text-fg-3" />
       </button>
@@ -103,17 +104,10 @@ export function AccountChip() {
             </div>
           </Field>
 
-          {households.length > 1 && (
-            <Field label="Household">
-              <select className="field" value={household?.vaultId} onChange={(e) => selectHousehold(e.target.value)}>
-                {households.map((h) => (
-                  <option key={h.vaultId} value={h.vaultId}>
-                    {h.name} · {ROLE_NAME[h.role]}
-                  </option>
-                ))}
-              </select>
-            </Field>
-          )}
+          <div>
+            <p className="label">Your families</p>
+            <FamiliesList onDone={() => setOpen(false)} />
+          </div>
 
           <div className="flex items-center justify-between gap-3 border-t border-line pt-4">
             <span className="mono text-caption text-fg-3">{shortAddress(account.address, 6, 6)}</span>

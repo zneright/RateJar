@@ -83,8 +83,10 @@ With the keys from `scripts/deploy-testnet.sh` in place:
 1. On the landing page, tap **Create my account**: either a **Quick test account** (one tap) or a **Passkey wallet**.
 2. Enter a first name, tap **Get 100 TUSDC**, then **I send money home**. The server deploys your family's own `rate_jar_vault` (about 10 seconds), with you as owner.
 3. On **Family Jars**, describe your jars in one line and create them. You sign each one yourself.
-4. Tap **Invite family** or **Invite co-signer** and open the link (or scan the QR) in another browser or phone. That person makes their own account and joins.
+4. Tap **Invite family** or **Invite co-signer**. Send the link with **Open my email app** (a prefilled `mailto:` in your own mail app; RateJar sends no email and keeps no address), the phone share sheet, copy, or QR. The receiver opens it, makes their own account, types a first name and taps **Join**.
 5. As the OFW, pick each jar's **Pays out to** person, and **Save co-signers** once two have joined. The family member can now claim from their jar and ask to move money. The two co-signers approve emergency moves 2-of-2, each from their own device.
+
+An OFW can support up to five families (for example parents in one province and a sibling's household in another). Each is its own vault with its own jars, members and invites: use the family switcher in the sidebar (or the account panel) and **Start another family**.
 
 **Explore the demo family** opens the shared demo vault with the role switcher and Demo Testnet Keys, as before; the Judge Playground always uses it.
 

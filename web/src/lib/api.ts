@@ -84,6 +84,8 @@ export interface AppConfig {
   tokenMode: "circle" | "test";
   tokenAsset: string | null;
   householdsEnabled: boolean;
+  /** Families one sender may create (each is its own vault). */
+  maxHouseholds?: number;
   demoControls: boolean;
   contracts: {
     oracleGuard: { id: string; url: string } | null;

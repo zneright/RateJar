@@ -3,6 +3,7 @@
 
 import { Check, Copy, ExternalLink, KeyRound, PenLine, X } from "lucide-react";
 import { useEffect, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { shortAddress, shortHash } from "../lib/format";
 import { useApp } from "../lib/store";
 
@@ -173,7 +174,9 @@ export function Modal({ open, onClose, title, children, width = "max-w-lg" }: { 
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onClose]);
   if (!open) return null;
-  return (
+  // Portal to <body>: a parent with backdrop-filter or transform (the sticky,
+  // blurred top bars) would otherwise become the box the overlay is fixed to.
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-end justify-center overscroll-contain bg-scrim p-0 backdrop-blur-[2px] sm:items-center sm:p-6" onMouseDown={onClose}>
       <div
         role="dialog"
@@ -190,7 +193,8 @@ export function Modal({ open, onClose, title, children, width = "max-w-lg" }: { 
         </header>
         <div className="p-6">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

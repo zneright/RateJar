@@ -56,6 +56,7 @@ import {
   fund,
   getAccount,
   householdsFor,
+  MAX_HOUSEHOLDS_PER_OWNER,
   isHousehold,
   memberRole,
   members,
@@ -153,6 +154,7 @@ export function createApp() {
       tokenMode: config.tokenMode,
       tokenAsset: config.tokenAsset || null,
       householdsEnabled: Boolean(config.vaultWasmHash),
+      maxHouseholds: MAX_HOUSEHOLDS_PER_OWNER,
       demoControls: config.enableDemoControls,
       contracts: {
         oracleGuard: oracleGuard && { id: oracleGuard, url: contractUrl(oracleGuard) },

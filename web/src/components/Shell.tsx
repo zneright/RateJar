@@ -14,6 +14,7 @@ import { WalletChip } from "./WalletChip";
 import { AccountChip } from "./AccountChip";
 import { navigate } from "../lib/router";
 import { JudgeDrawer } from "./JudgeDrawer";
+import { FamilySwitcher } from "./Families";
 
 const NAV = [
   { to: ROUTES.overview, label: "Overview", short: "Home", icon: LayoutGrid },
@@ -62,6 +63,11 @@ function Sidebar() {
           <BrandLockup subtitle="Target-rate padala vault" />
         </Link>
       </div>
+      {mode === "household" && (
+        <div className="px-3 pb-3">
+          <FamilySwitcher />
+        </div>
+      )}
       <nav aria-label="App" className="flex flex-col gap-0.5 px-3 pt-2">
         {NAV.map((item) => (
           <NavItem key={item.to} {...item} />
@@ -203,6 +209,7 @@ function RoleHint() {
   if (mode === "household") {
     return (
       <div className="border-b border-line bg-card/60 px-4 py-2.5 sm:px-6">
+        <FamilySwitcher className="mb-2.5 lg:hidden" />
         <p className="text-cell text-fg-3">
           {profile?.name ? `${profile.name}, you're` : "You're"} the <span className="font-medium text-fg-2">{ROLE_LABEL[role]}</span> in{" "}
           <span className="font-medium text-fg-2">{household?.name}</span>: {ROLE_HINT[role]}

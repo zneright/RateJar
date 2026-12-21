@@ -7,6 +7,7 @@ import { BrandLockup } from "../components/BrandMark";
 import { SignInDialog } from "../components/SignInDialog";
 import { ROLE_NAME } from "../components/AccountChip";
 import { Button, Field, Pill } from "../components/ui";
+import { Loader } from "../components/SplashScreen";
 import { api, errorText, type MemberRole } from "../lib/api";
 import { fundAccount } from "../lib/fund";
 import { formatUnits } from "../lib/format";
@@ -34,7 +35,7 @@ export function Frame({ children, wide = false }: { children: ReactNode; wide?: 
   );
 }
 
-export function LoginButton({ className = "", children = "Log in", variant = "secondary" }: { className?: string; children?: ReactNode; variant?: "secondary" | "primary" }) {
+export function LoginButton({ className = "", children = "Log in", variant = "secondary" }: { className?: string; children?: ReactNode; variant?: "secondary" | "primary" | "ghost" }) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -247,6 +248,22 @@ function SetupStep({ n, done, title, children }: { n: number; done: boolean; tit
 
 // ----- /join/:token ------------------------------------------------------------------
 
+function JoinStep({ n, done, title, children }: { n: number; done: boolean; title: string; children: ReactNode }) {
+  return (
+    <li className="flex gap-4 px-6 py-5">
+      {done ? (
+        <CheckCircle2 className="mt-0.5 size-6 shrink-0 text-verified" aria-label="Done" />
+      ) : (
+        <span className="num mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full border border-line-hover text-caption font-medium text-fg-2">{n}</span>
+      )}
+      <div className="min-w-0 flex-1">
+        <h2 className="text-card-title">{title}</h2>
+        <div className="mt-2">{children}</div>
+      </div>
+    </li>
+  );
+}
+
 type Invite = Awaited<ReturnType<typeof api.invite>>;
 
 const ROLE_JOB: Record<MemberRole, string> = {
@@ -283,46 +300,79 @@ export function JoinPage({ token }: { token: string }) {
     }
   };
 
+  const open = invite?.state === "open";
+  const named = Boolean(profile?.name);
+  const signedIn = Boolean(account);
+
   return (
     <Frame>
-      <div className="card mt-6 p-6">
-        {!invite && !error && <p className="text-cell text-fg-3">Opening invite…</p>}
+      <div className="card mt-6 overflow-hidden">
+        {!invite && !error && <Loader label="Opening invite…" />}
         {invite && (
           <>
-            <Pill tone={invite.state === "open" ? "action" : "blocked"}>{invite.state === "open" ? "Invite" : invite.state === "used" ? "Already used" : "Expired"}</Pill>
-            <h1 className="mt-3 text-page-title">
-              {invite.ownerName ?? "Someone"} invited you to {invite.householdName}
-            </h1>
-            <p className="mt-2 text-body text-fg-2">
-              You'll join as a <strong className="text-fg">{ROLE_NAME[invite.role]}</strong>: you can {ROLE_JOB[invite.role]}.
-            </p>
+            <div className="border-b border-line p-6">
+              <Pill tone={open ? "action" : "blocked"}>{open ? "You're invited" : invite.state === "used" ? "Already used" : "Expired"}</Pill>
+              <h1 className="mt-3 text-page-title">
+                {invite.ownerName ?? "Someone"} invited you to {invite.householdName}
+              </h1>
+              <p className="mt-2 text-body text-fg-2">
+                You'll join as a <strong className="text-fg">{ROLE_NAME[invite.role]}</strong>: you can {ROLE_JOB[invite.role]}.
+              </p>
+            </div>
 
-            {invite.state === "open" && !account && (
-              <div className="mt-6 space-y-3">
-                <p className="text-cell text-fg-2">First, make your own account on this phone. It takes one tap.</p>
-                <LoginButton variant="primary">
-                  <Fingerprint className="size-4" /> Create account or log in
-                </LoginButton>
-              </div>
+            {open && (
+              <ol className="divide-y divide-line">
+                <JoinStep n={1} done={signedIn} title="Make your account">
+                  {signedIn ? (
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                      <p className="text-cell text-fg-2">
+                        Signed in{profile?.name ? ` as ${profile.name}` : ""} on this device.
+                      </p>
+                      <LoginButton variant="ghost" className="-ml-2 h-8 px-2 text-cell">
+                        Not you? Use a different account
+                      </LoginButton>
+                    </div>
+                  ) : (
+                    <>
+                      <p className="text-cell text-fg-2">One tap, no password. Your account lives on this phone, so only you can act as you.</p>
+                      <LoginButton variant="primary" className="mt-3">
+                        <Fingerprint className="size-4" aria-hidden /> Create my account
+                      </LoginButton>
+                    </>
+                  )}
+                </JoinStep>
+                <JoinStep n={2} done={signedIn && named} title="Tell the family your name">
+                  {named ? (
+                    <p className="text-cell text-fg-2">
+                      They'll see you as <strong className="text-fg">{profile?.name}</strong>.
+                    </p>
+                  ) : (
+                    <Field label="Your first name" hint="Shown to this family only. Never written on-chain.">
+                      <input
+                        className="field"
+                        name="given-name"
+                        autoComplete="given-name"
+                        placeholder="e.g. Ana…"
+                        maxLength={40}
+                        value={name}
+                        disabled={!signedIn}
+                        onChange={(e) => setName(e.target.value)}
+                      />
+                    </Field>
+                  )}
+                </JoinStep>
+                <JoinStep n={3} done={false} title={`Join ${invite.householdName}`}>
+                  <Button variant="action" busy={busy} disabled={!signedIn || !meLoaded || (!named && !name.trim())} onClick={join}>
+                    Join {invite.householdName}
+                  </Button>
+                </JoinStep>
+              </ol>
             )}
 
-            {invite.state === "open" && account && meLoaded && (
-              <div className="mt-6 space-y-4">
-                {!profile?.name && (
-                  <Field label="Your first name" hint="Shown to your household only. Never on-chain.">
-                    <input className="field" placeholder="e.g. Ana" maxLength={40} value={name} onChange={(e) => setName(e.target.value)} />
-                  </Field>
-                )}
-                <Button variant="action" busy={busy} disabled={!profile?.name && !name.trim()} onClick={join}>
-                  Join {invite.householdName}
-                </Button>
-              </div>
-            )}
-
-            {invite.state !== "open" && <p className="mt-4 text-cell text-fg-2">Ask them for a new link. Each invite works once and expires after 7 days.</p>}
+            {!open && <p className="p-6 text-cell text-fg-2">Ask them for a new link. Each invite works once and expires after 7 days.</p>}
           </>
         )}
-        {error && <p className="mt-4 rounded-lg border border-blocked/30 bg-blocked/10 px-3 py-2 text-cell text-blocked">{error}</p>}
+        {error && <p className="m-6 rounded-lg border border-blocked/30 bg-blocked/10 px-3 py-2 text-cell text-blocked">{error}</p>}
       </div>
       <p className="mt-4 text-center text-caption text-fg-3">RateJar runs on Stellar Testnet with test money only.</p>
     </Frame>
