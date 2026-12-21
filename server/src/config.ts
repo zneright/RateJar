@@ -17,6 +17,8 @@ interface DeploymentState {
   token?: string;
   token_asset?: string;
   rate_jar_vault_wasm?: string;
+  household_vault_wasm?: string;
+  pq_guardian_wasm?: string;
   token_mode?: string;
   oracle_guard?: string;
   rate_jar_vault?: string;
@@ -58,8 +60,14 @@ export const config = {
   tokenMode: deployment.token_mode ?? "circle",
   /** "CODE:ISSUER" of the token (TUSDC in test mode). */
   tokenAsset: deployment.token_asset ?? "",
-  /** Uploaded rate_jar_vault WASM; each household vault is deployed from it. */
-  vaultWasmHash: env("RATE_JAR_VAULT_WASM_HASH", deployment.rate_jar_vault_wasm ?? ""),
+  /**
+   * Uploaded rate_jar_vault WASM; each household vault is deployed from it.
+   * Vaults are not upgradable, so households made before the CAP-87 lock keep
+   * the WASM they were deployed with (the demo vault included).
+   */
+  vaultWasmHash: env("RATE_JAR_VAULT_WASM_HASH", deployment.household_vault_wasm ?? deployment.rate_jar_vault_wasm ?? ""),
+  /** Uploaded pq_guardian WASM (CAP-87 ML-DSA-65 lock), deployed per household on request. */
+  guardianWasmHash: env("RATE_JAR_GUARDIAN_WASM_HASH", deployment.pq_guardian_wasm ?? ""),
 
   /** Signing keys: an env secret wins, else the named Stellar CLI identity. */
   identities: {
@@ -84,6 +92,8 @@ export const config = {
 
   databasePath: resolvePath(env("DATABASE_PATH", "server/data/ratejar.db")),
   blobDir: resolvePath(env("BLOB_DIR", "server/storage-blobs")),
+  /** Built web app (npm run build). When present, the server hosts it too: one origin, one service. */
+  webDist: resolvePath(env("WEB_DIST", "web/dist")),
   maxBlobBytes: Number(env("MAX_BLOB_BYTES", String(8 * 1024 * 1024))),
 
   storageDriver: env("STORAGE_DRIVER", "local") as "local" | "supabase",

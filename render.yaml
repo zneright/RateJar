@@ -1,0 +1,40 @@
+# Render Blueprint: one Docker web service with a persistent disk.
+# New > Blueprint in the Render dashboard, pick this repo, then paste the
+# secret values (see DEPLOY.md). Secrets are never stored in this file.
+services:
+  - type: web
+    name: ratejar
+    runtime: docker
+    # A persistent disk needs a paid instance; the free plan loses SQLite,
+    # accounts and receipts on every restart and sleeps (stopping the keeper).
+    plan: starter
+    healthCheckPath: /api/health
+    disk:
+      name: ratejar-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: ENABLE_DEMO_CONTROLS
+        value: "true"
+      - key: ENABLE_KEEPER
+        value: "true"
+      - key: ADMIN_API_TOKEN
+        generateValue: true
+      - key: KEEPER_SECRET_KEY
+        sync: false
+      - key: RELAY_A_SECRET_KEY
+        sync: false
+      - key: RELAY_B_SECRET_KEY
+        sync: false
+      - key: ATTESTATION_SECRET_KEY
+        sync: false
+      - key: TEST_ISSUER_SECRET_KEY
+        sync: false
+      - key: OWNER_SECRET_KEY
+        sync: false
+      - key: FAMILY_SECRET_KEY
+        sync: false
+      - key: COSIGNER_A_SECRET_KEY
+        sync: false
+      - key: COSIGNER_B_SECRET_KEY
+        sync: false

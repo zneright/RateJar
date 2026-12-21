@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["oracle_guard", "rate_jar_vault"]
+members = ["oracle_guard", "rate_jar_vault", "pq_guardian"]
 
 [workspace.package]
 version = "0.1.0"

@@ -32,6 +32,8 @@ export function kit(): SmartAccountKit {
     webauthnVerifierAddress: env.VITE_WEBAUTHN_VERIFIER || KIT_DEFAULTS.webauthnVerifier,
     relayerUrl: env.VITE_RELAYER_URL || KIT_DEFAULTS.relayerUrl,
     rpName: "RateJar (Testnet)",
+    // Defaults to the page's own domain, so passkeys work on any HTTPS host without config.
+    rpId: env.VITE_PASSKEY_RP_ID || undefined,
     storage: new IndexedDBStorage(),
   });
   return kitInstance;

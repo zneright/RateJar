@@ -110,13 +110,22 @@ async function range<T>(count: number, load: (id: bigint) => Promise<T>, limit =
 
 async function loadSnapshot(vault: string) {
   const guard = config.contracts.oracleGuard;
-  const [vaultConfig, jars, cosigners, orderCount, overrideCount, lastAccepted] = await Promise.all([
+  const [vaultConfig, jars, cosigners, orderCount, overrideCount, lastAccepted, pqGuardian] = await Promise.all([
     query<{ owner: string; token: string; frozen: boolean; receipt_recorder: string }>(vault, "config"),
     query<RawJar[]>(vault, "jars"),
     query<string[]>(vault, "cosigners"),
     query<bigint>(vault, "order_count"),
     query<bigint>(vault, "override_count"),
     query<{ rate: bigint; timestamp: bigint; sources_used: number } | null>(guard, "last_accepted").catch(() => null),
+    // Vaults deployed before the CAP-87 lock (the demo vault included) have no
+    // `pq_guardian` function; contracts aren't upgradable, so report it as unsupported.
+    query<string | null>(vault, "pq_guardian").then(
+      (guardian) => ({ supported: true, guardian: guardian ?? null }),
+      (error: unknown) => {
+        if (String((error as Error)?.message ?? error).includes("has no method")) return { supported: false, guardian: null };
+        throw error;
+      },
+    ),
   ]);
   const [orders, overrides] = await Promise.all([
     range(Number(orderCount), (id) => query<RawOrder>(vault, "order", { order_id: id })),
@@ -132,6 +141,8 @@ async function loadSnapshot(vault: string) {
       receiptRecorder: vaultConfig.receipt_recorder,
     },
     cosigners,
+    /** CAP-87 post-quantum lock: an ML-DSA-65 guardian co-signs payout changes and unfreezing. */
+    pqLock: pqGuardian,
     jars: jars.map((jar) => mapJar(vault, jar)),
     orders: orders.map(mapOrder).reverse(),
     overrides: overrides.map(mapOverride).reverse(),

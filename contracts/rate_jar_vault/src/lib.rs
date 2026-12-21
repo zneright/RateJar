@@ -59,6 +59,8 @@ enum DataKey {
     Order(u64),
     Receipt(BytesN<32>),
     Override(u64),
+    /// Optional CAP-87 post-quantum guardian (an ML-DSA-65 contract account).
+    PqGuardian,
 }
 
 #[contract]
@@ -156,6 +158,7 @@ impl RateJarVault {
     pub fn set_jar_recipient(env: Env, jar_id: u64, recipient: Address) -> Result<(), VaultError> {
         let config = load_config(&env);
         config.owner.require_auth();
+        require_pq_guardian(&env);
         let mut jar = load_jar(&env, jar_id)?;
         jar.recipient = recipient.clone();
         save_jar(&env, &jar);
@@ -165,14 +168,46 @@ impl RateJarVault {
     }
 
     /// Pauses deposits, new orders, triggers, claims and override approvals.
-    /// Cancelling a pending order (a full refund) stays available.
+    /// Cancelling a pending order (a full refund) stays available. With the
+    /// post-quantum lock on, freezing stays one signature (it only protects),
+    /// but lifting a freeze also needs the guardian.
     pub fn emergency_freeze(env: Env, frozen: bool) {
         let mut config = load_config(&env);
         config.owner.require_auth();
+        if !frozen {
+            require_pq_guardian(&env);
+        }
         config.frozen = frozen;
         env.storage().instance().set(&DataKey::Config, &config);
         extend_instance(&env);
         FreezeSet { frozen }.publish(&env);
+    }
+
+    /// Turns the CAP-87 post-quantum lock on, swaps its key, or turns it off.
+    ///
+    /// The guardian is a `pq_guardian` contract account holding one ML-DSA-65
+    /// key. While it is set, changing a jar's payout address and lifting a
+    /// freeze need its signature next to the owner's. Setting a new guardian
+    /// needs that guardian's signature too (proof the key works before it can
+    /// lock anything), and removing or replacing one needs the current
+    /// guardian, so a stolen owner key alone can't switch the lock off.
+    pub fn set_pq_guardian(env: Env, guardian: Option<Address>) {
+        let config = load_config(&env);
+        config.owner.require_auth();
+        require_pq_guardian(&env);
+        match &guardian {
+            Some(next) => {
+                next.require_auth();
+                env.storage().instance().set(&DataKey::PqGuardian, next);
+            }
+            None => env.storage().instance().remove(&DataKey::PqGuardian),
+        }
+        extend_instance(&env);
+        PqGuardianSet { guardian }.publish(&env);
+    }
+
+    pub fn pq_guardian(env: Env) -> Option<Address> {
+        env.storage().instance().get(&DataKey::PqGuardian)
     }
 
     pub fn set_receipt_recorder(env: Env, recorder: Address) {
@@ -820,6 +855,13 @@ fn load_cosigners(env: &Env) -> Vec<Address> {
         .instance()
         .get(&DataKey::Cosigners)
         .unwrap_or_else(|| Vec::new(env))
+}
+
+/// With the post-quantum lock on, the guardian must also authorize the call.
+fn require_pq_guardian(env: &Env) {
+    if let Some(guardian) = env.storage().instance().get::<_, Address>(&DataKey::PqGuardian) {
+        guardian.require_auth();
+    }
 }
 
 fn extend_instance(env: &Env) {

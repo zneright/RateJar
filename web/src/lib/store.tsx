@@ -37,6 +37,7 @@ import {
   type VaultState,
 } from "./api";
 import { setKeyScope } from "./crypto";
+import { hasGuardianKey, signGuardianEntry } from "./pqLock";
 import { loadWallet } from "./explorer";
 import type { PasskeyWallet } from "./stellar";
 
@@ -310,9 +311,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const outcome = await api.txSign(request.id, signed);
         result = outcome.result;
       }
+      // With the post-quantum lock on, the owner's browser also signs as the guardian (ML-DSA-65).
+      const guardian = state?.pqLock?.guardian;
+      const guardianEntries = request.entries.filter(
+        (e) => !e.signed && e.address !== account.address && (e.address === guardian || hasGuardianKey(e.address)),
+      );
+      for (const entry of guardianEntries) {
+        const signed = await signGuardianEntry(entry.address, entry.xdr, request.validUntil, config.networkPassphrase);
+        const outcome = await api.txSign(request.id, signed, entry.address);
+        result = outcome.result;
+      }
       return result ?? "waiting";
     },
-    [account, config],
+    [account, config, state?.pqLock?.guardian],
   );
 
   const act = useCallback(

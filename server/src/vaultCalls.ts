@@ -109,6 +109,12 @@ export function buildVaultCall(method: string, a: Record<string, unknown>, ctx: 
         args: { jar_id: u64(a.jarId, "jarId"), recipient: address(a.recipient, "recipient") },
         summary: `Change who jar ${a.jarId} pays out to`,
       };
+    case "set_pq_guardian":
+      return {
+        fn: "set_pq_guardian",
+        args: { guardian: a.guardian ? address(a.guardian, "guardian") : undefined },
+        summary: a.guardian ? "Turn on the post-quantum lock" : "Turn off the post-quantum lock",
+      };
     case "set_emergency_cosigners": {
       const list = Array.isArray(a.cosigners) ? a.cosigners.map((c, i) => address(c, `cosigners[${i}]`)) : [];
       return { fn: "set_emergency_cosigners", args: { cosigners: list }, summary: "Register the emergency co-signers" };

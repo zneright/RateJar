@@ -190,7 +190,7 @@ Understated, institutional dark-mode fintech (Mercury / Linear / Wise dark-mode 
   4. [x] Over-cap pull → blocked — Emergency limit 34 USDC, 38 USDC 2-of-2 approval refused with `FastLaneCapExceeded (#27)` (see note on #3221)
   5. [x] Receipt tamper detection (1-byte flip → `Hash Mismatch — Altered File` + Restore → `Verified On-Chain`)
   6. [x] One-time family override (₱1,500 = 23.37 USDC `Emergency → Utilities` + encrypted simulated bill → approved once, moved exactly once, tiers/limits/payout addresses/order splits unchanged, second approval refused `OverrideNotPending (#22)`)
-- [ ] *Optional stretch* (only if 1–6 pass with zero stability risk): compact `CAP-87` (`ML-DSA-65`) lock toggle via `@noble/post-quantum` for `emergency_freeze` / `set_jar_recipient` (disclose that outer tx envelopes remain Ed25519). Not attempted.
+- [x] *Optional stretch* (only if 1–6 pass with zero stability risk): compact `CAP-87` (`ML-DSA-65`) lock toggle via `@noble/post-quantum` for `emergency_freeze` / `set_jar_recipient` (disclose that outer tx envelopes remain Ed25519). Done in Phase 8 for household vaults.
 - [x] `cargo test` (58 pass) + full `npm run build` pass; Phase 5 marked done.
 
 ### [x] PHASE 6 — Security audit, honest `README.md`, fresh-clone readiness
@@ -216,3 +216,17 @@ Decided 2026-12-21 (after comparing with RateSniper): every person gets their ow
 - [x] Builds and tests pass; live check with two accounts in two browser profiles; README updated; stop with handoff.
 
 > Completed 2026-12-21: quick-account sign-in, onboarding, Fund, vault deploy, jar creation, deposit, invite, join and payout-person flows checked in the browser at phone width. A live four-person Testnet run (OFW, family member, two co-signers, plus an outsider) passed: claim, blocked claim on someone else's jar, override request, 2-of-2 approval from two separate accounts, outsider blocked. Fixes found while testing: a per-key send queue plus re-broadcast when Testnet drops a tx, Friendbot for new signer accounts, and refusing requests the caller can't sign. Passkey paths not tested with WebAuthn hardware (disclosed).
+
+### [x] PHASE 8 — Post-quantum lock, hosting, passkey prep, submission draft
+
+Decided 2026-12-21: do the CAP-87 stretch, make the app hostable as one service, prepare the phone passkey check, and draft the submission text.
+
+- [x] **`pq_guardian` contract (CAP-87):** an ML-DSA-65 contract account (`ml_dsa_65_verify` in `__check_auth`, FIPS 204 context `ratejar-pq-lock/v1`) bound to one vault. It authorizes only `set_jar_recipient`, `emergency_freeze` and `set_pq_guardian` on that vault (`NotLockProtected #200` otherwise). 6 tests with real ML-DSA-65 signatures (`ml-dsa` 0.1.3, dev-only).
+- [x] **Vault lock:** `set_pq_guardian(Option<Address>)` and `pq_guardian()`. With a guardian set, `set_jar_recipient` and unfreezing (`emergency_freeze(false)`) need the guardian next to the owner; freezing stays one signature. Turning the lock on needs the new guardian (proof of key); swapping or removing needs the current one. 3 new vault tests. The vault isn't upgradable, so this applies to households deployed from the new WASM; the demo vault and older households show "not available".
+- [x] **Server + web:** the owner's browser makes the ML-DSA key (`@noble/post-quantum` 0.8.0, seed in `localStorage`), the server deploys a guardian for the public key (fee sponsored) and records only the key's SHA-256; the owner's browser signs the guardian's auth entries; a failed ML-DSA check is reported as such instead of a bare `AuthInvalidAction`. Family Jars has a Post-quantum lock card.
+- [x] **Hosting:** the server hosts `web/dist` when present (one HTTPS origin for app, API and passkeys); `Dockerfile`, `.dockerignore`, `render.yaml` (Docker + disk at `/data`), `DEPLOY.md`, and `npm run deploy:env` to gather Testnet keys into the gitignored `.env.deploy`.
+- [x] **Passkeys:** RP ID defaults to the hosted domain (optional `VITE_PASSKEY_RP_ID`); phone checklist in README. Hardware test is the user's (needs the hosted HTTPS URL).
+- [x] **Submission draft:** `SUBMISSION.md` with placeholders for the hosted URL, video and team.
+
+> Completed 2026-12-21: new vault WASM `f5773ae8…` and guardian WASM `5d2a4cdb…` uploaded to Testnet. Live run on household vault `CBWBNYM5…`: guardian deployed, lock on, payout change with owner + ML-DSA-65 signatures, wrong ML-DSA key refused on-chain, lock off. Also checked in the browser (turn on, turn off). Production mode (`node server/dist/index.js` serving `web/dist`) answered `/`, `/jars`, `/join/:token` and `/api/*` correctly. The Docker image itself wasn't built locally (Docker Desktop's engine didn't start).
+

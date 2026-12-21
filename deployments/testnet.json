@@ -15,5 +15,7 @@
   "relay_b_pubkey": "98a1d94beae1141b4754e88460bab26e7bd310e6be15ca7ad748d8fdfec627fd",
   "oracle_guard_wasm": "c953330e60113e84f92ab28cdb3d20a6644253594779e2e9174498e814653ae0",
   "rate_jar_vault_wasm": "9da00c8fa881ad17e4984ba5cb191231d36a5b93a9da0986358302a60eb765a9",
-  "updated_at": "2026-12-19T05:59:55.928Z"
+  "updated_at": "2026-12-21T07:02:06.698Z",
+  "household_vault_wasm": "f5773ae8608cbda3decbb8412d915c14137f3dd643ccf5530a62154cf343ef6d",
+  "pq_guardian_wasm": "5d2a4cdb150e0c3d22c401062e47e7b40d659dd86aea50444b74744d56534609"
 }

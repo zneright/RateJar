@@ -152,6 +152,17 @@ db.exec(`
     error       TEXT
   );
 
+  -- CAP-87 post-quantum guardians (ML-DSA-65 contract accounts), one or more per vault.
+  -- The ML-DSA secret never reaches the server; only the key's SHA-256 is kept.
+  CREATE TABLE IF NOT EXISTS pq_guardians (
+    address    TEXT    PRIMARY KEY,
+    vault_id   TEXT    NOT NULL,
+    owner      TEXT    NOT NULL,
+    key_hash   TEXT    NOT NULL,
+    deploy_tx  TEXT,
+    created_at INTEGER NOT NULL
+  );
+
   CREATE TABLE IF NOT EXISTS faucet_log (
     address    TEXT    NOT NULL,
     created_at INTEGER NOT NULL

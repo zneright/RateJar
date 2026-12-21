@@ -1,0 +1,22 @@
+# Never send secrets, local data or assistant files into a build context.
+.env
+.env.*
+!.env.example
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+server/data/
+server/storage-blobs/
+**/node_modules/
+**/dist/
+contracts/
+bindings/
+.git/
+.stellar/
+CLAUDE.md
+CLAUDE.local.md
+.claude/
+.vscode/
+.idea/
+*.log

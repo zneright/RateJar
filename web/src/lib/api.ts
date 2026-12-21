@@ -72,6 +72,8 @@ export interface VaultState {
   orders: Order[];
   overrides: OverrideRequest[];
   lastAccepted: { rate: string; timestamp: number; sourcesUsed: number } | null;
+  /** CAP-87 post-quantum lock; vaults deployed before it can't have one. */
+  pqLock: { supported: boolean; guardian: string | null };
 }
 
 export interface AppConfig {
@@ -328,8 +330,10 @@ export const api = {
   acceptInvite: (token: string) => request<{ household: Household }>(`/api/invites/${encodeURIComponent(token)}/accept`, { method: "POST" }),
   txPrepare: (vaultId: string, method: string, args: Record<string, unknown>) =>
     request<SigningRequest | (TxResult & { submitted: true })>("/api/tx", json({ vault: vaultId, method, args })),
-  txSign: (id: string, entry: string) =>
-    request<{ request: SigningRequest; result?: TxResult }>(`/api/tx/${id}/signatures`, json({ entry })),
+  txSign: (id: string, entry: string, as?: string) =>
+    request<{ request: SigningRequest; result?: TxResult }>(`/api/tx/${id}/signatures`, json({ entry, as })),
+  pqGuardian: (vaultId: string, publicKey: string) =>
+    request<{ guardian: string; keyHash: string; hash: string; url: string }>("/api/pq/guardian", json({ vault: vaultId, publicKey })),
   txPending: (vaultId: string) => request<{ requests: SigningRequest[] }>(withQuery("/api/tx/pending", vaultParam(vaultId))),
 
   demoRoles: () =>

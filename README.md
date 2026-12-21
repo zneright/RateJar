@@ -4,7 +4,7 @@
 
 An overseas Filipino worker locks USDC and picks the peso rate they want. When a fail-closed, multi-source USD/PHP oracle guard confirms that rate, anyone can trigger the order, and the money splits on-chain into the family's budget jars (Groceries, Tuition, Utilities, Emergency), each with its own CAP-84 `W...` address. Family members get encrypted receipts and one-time override requests, and every transfer carries a Travel-Rule attestation hash. No personal data ever goes on-chain.
 
-Every person has their own account. The OFW sender, each family member and each co-signer log in on their own phone (passkey wallet or a one-tap Testnet account) and sign their own actions. Each OFW household gets its **own vault contract**, deployed when they sign up.
+Every person has their own account. The OFW sender, each family member and each co-signer log in on their own phone (passkey wallet or a one-tap Testnet account) and sign their own actions. Each OFW household gets its **own vault contract**, deployed when they sign up, and can turn on a **CAP-87 post-quantum lock**: an ML-DSA-65 key that must also sign before anyone changes who a jar pays out to.
 
 Built for **Stellar Hacks: Full Orbit** (Protocol 30 "Bell"). Everything runs on **Testnet with test tokens only**.
 
@@ -17,6 +17,8 @@ Built for **Stellar Hacks: Full Orbit** (Protocol 30 "Bell"). Everything runs on
 | `rate_jar_vault` | [`CBSXYEMQ35LA2ZQEIWXGMZBWK5ZGFND6NVMX5ZVCBPBJDV2PJPZSNY4U`](https://stellar.expert/explorer/testnet/contract/CBSXYEMQ35LA2ZQEIWXGMZBWK5ZGFND6NVMX5ZVCBPBJDV2PJPZSNY4U) |
 | `oracle_guard` | [`CADGF5ZOJKNOW7J56V7WREHPJZATVUXA37S3STPZOFSLVBTCYOHZYZSS`](https://stellar.expert/explorer/testnet/contract/CADGF5ZOJKNOW7J56V7WREHPJZATVUXA37S3STPZOFSLVBTCYOHZYZSS) |
 | TUSDC test token (SAC, clearly labeled test asset) | [`CCZMHHEBP62Q22M74VAXW7OPLPOAMKM7W4FI3ADEXASPCWIHP4TODVP3`](https://stellar.expert/explorer/testnet/contract/CCZMHHEBP62Q22M74VAXW7OPLPOAMKM7W4FI3ADEXASPCWIHP4TODVP3) |
+| `rate_jar_vault` WASM for new households (adds the post-quantum lock) | `f5773ae8608cbda3decbb8412d915c14137f3dd643ccf5530a62154cf343ef6d`, [upload tx](https://stellar.expert/explorer/testnet/tx/04833f7e8b0bf0776993f658afa95c3da979095899c3144f8a307dc436600003) |
+| `pq_guardian` WASM (CAP-87, ML-DSA-65) | `5d2a4cdb150e0c3d22c401062e47e7b40d659dd86aea50444b74744d56534609`, [upload tx](https://stellar.expert/explorer/testnet/tx/7a9ab6a02ffb71b5589b12aa64fda39cdb361c16e24d6a152d2fcddb67e969f8) |
 | Reflector Testnet Fiat (registered source) | [`CCSSOHTBL3LEWUCBBEB5NJFC2OKFRC74OWEIJIZLRJBGAAU4VMU5NV4W`](https://stellar.expert/explorer/testnet/contract/CCSSOHTBL3LEWUCBBEB5NJFC2OKFRC74OWEIJIZLRJBGAAU4VMU5NV4W) |
 
 All public addresses and WASM hashes are in [`deployments/testnet.json`](deployments/testnet.json).
@@ -33,6 +35,15 @@ All public addresses and WASM hashes are in [`deployments/testnet.json`](deploym
 | Encrypted bill fingerprint recorded on-chain | [`789d02b3…`](https://stellar.expert/explorer/testnet/tx/789d02b39002f9c263ea954bc67d641c24283fdd0e7d402e6373c99dabf73a5a) |
 | ₱1,500 family override approved once | [`e2cb3b2b…`](https://stellar.expert/explorer/testnet/tx/e2cb3b2b71a181b3b4b1b5d0c60582b639a15556e6b5c7512a92573d24ce5c43) |
 
+**Post-quantum lock run (2026-12-21), household vault [`CBWBNYM5…`](https://stellar.expert/explorer/testnet/contract/CBWBNYM5MJRT2NQDQG36DXNPL3NZ6RTQPTSJBDLV5V42DWS36VOPNK76):**
+
+| What happened | Transaction |
+|---|---|
+| ML-DSA-65 guardian deployed for the owner's browser-made key | [`2016d1f1…`](https://stellar.expert/explorer/testnet/tx/2016d1f13ad57365cfb190fb0609995a03fa4ebbbe20ed4a601fa30bf8c23071) |
+| Lock turned on (owner Ed25519 + guardian ML-DSA-65 signatures) | [`cf740cc9…`](https://stellar.expert/explorer/testnet/tx/cf740cc93a2082fbcb78a31674aa34f0794e1bc1a95c1283b6de27f9851d5477) |
+| Jar payout changed with both signatures; the same change signed with a wrong ML-DSA key was refused on-chain | [`db28fc50…`](https://stellar.expert/explorer/testnet/tx/db28fc50098b45e58b3b6b0515b04f9f2c41955b0abbdd106d4b840e5e532b31) |
+| Lock turned off (needs the guardian too); payout changes go back to the owner alone | [`1c9d3f1d…`](https://stellar.expert/explorer/testnet/tx/1c9d3f1d6be38815e38550294a5cd91ac3aa70d5cf2f6216d08eb6bbc2cd779c) |
+
 A blocked action has no transaction, by design: the guard refuses it during simulation, and the app shows the decoded contract error (for example `RateOutOfBounds (#110)`).
 
 ---
@@ -46,7 +57,7 @@ A blocked action has no transaction, by design: the guard refuses it during simu
 | **Smart accounts + passkeys + OZ Relayer Channels** (`smart-account-kit` 0.11.1, OpenZeppelin stellar-accounts v0.8.0) | Create or connect a passkey (WebAuthn) smart-account wallet; a linked jar recipient can claim with the passkey, fee-sponsored through the kit's relayer proxy (which fronts OZ Relayer Channels). | Wired; see disclosures |
 | **Multi-oracle SEP-40 guard** | `oracle_guard`: median of ≥2 sources, staleness, deviation, max jump, ₱40–₱90 sanity band, and a per-order effective-rate floor. Sources: two Ed25519-signed relays fed by two independent public FX APIs, plus the live Reflector adapter. | Live |
 | Emergency 2-of-2 co-signing | Both registered family co-signers (`G...` keys) must authorize an Emergency fast-lane pull, capped per 30 days. | Live (enforced in the vault) |
-| CAP-87 (ML-DSA-65) stretch | — | Not attempted |
+| **CAP-87** ML-DSA-65 post-quantum signatures | `pq_guardian`: a contract account holding one ML-DSA-65 key, verified with `ml_dsa_65_verify` in `__check_auth` (context `ratejar-pq-lock/v1`). With the lock on, the vault needs the guardian's signature next to the owner's to change a jar's payout address, lift a freeze, or swap or remove the guardian. The key is made in the browser with `@noble/post-quantum`. | Live for households created from 2026-12-21 |
 | `stellar registry` publish bonus | Command below. | Optional, not run |
 
 ---
@@ -76,6 +87,10 @@ With the keys from `scripts/deploy-testnet.sh` in place:
 5. As the OFW, pick each jar's **Pays out to** person, and **Save co-signers** once two have joined. The family member can now claim from their jar and ask to move money. The two co-signers approve emergency moves 2-of-2, each from their own device.
 
 **Explore the demo family** opens the shared demo vault with the role switcher and Demo Testnet Keys, as before; the Judge Playground always uses it.
+
+### Post-quantum lock (CAP-87)
+
+As the OFW in your own household, open **Family Jars → Post-quantum lock → Turn on lock**. Your browser makes an ML-DSA-65 key, the server deploys a `pq_guardian` contract for its public key, and you sign `set_pq_guardian` with both keys. From then on, **Pays out to** changes are signed by your usual key and the ML-DSA-65 key together. A guardian can only authorize those lock-protected calls on its own vault, nothing else.
 
 ### Run the Judge Playground on your own deployment
 
@@ -108,10 +123,11 @@ Every step shows its Stellar Expert link or its decoded contract error. Simulate
 
 | Command | What it does |
 |---|---|
-| `npm run test:contracts` | 58 `cargo test` cases for both contracts |
+| `npm run test:contracts` | 67 `cargo test` cases for the three contracts |
 | `npm test` | Server tests for the RPC error decoder |
 | `npm run build` | Type-checks and builds server and web |
 | `npm run smoke` | 9-step live end-to-end Testnet flow from the terminal |
+| `npm run deploy:env` | Writes the Testnet keys a hosted server needs into the gitignored `.env.deploy` (see [`DEPLOY.md`](DEPLOY.md)) |
 
 ---
 
@@ -131,14 +147,28 @@ OFW sender ──create_order──▶ rate_jar_vault ──peek_validated_rate�
 | Path | Contents |
 |---|---|
 | `contracts/oracle_guard` | Fail-closed USD/PHP guard (SEP-40 + Ed25519 signed relay quotes) |
-| `contracts/rate_jar_vault` | Jars, orders, receipts, overrides, attestation hashes |
+| `contracts/rate_jar_vault` | Jars, orders, receipts, overrides, attestation hashes, optional post-quantum guardian |
+| `contracts/pq_guardian` | CAP-87 ML-DSA-65 contract account that co-signs lock-protected vault calls |
 | `server/` | Express + TypeScript + SQLite: sessions, households and invites, fee-sponsored user-signed transactions, FX relays, keeper, RPC error decoder, encrypted blob store, merchant links |
 | `web/` | React 19 + Vite 8 + Tailwind v4: landing page, sign-in, onboarding, invite page, Overview, Family Jars, Receipts, Overrides, merchant upload, Judge Playground |
 | `scripts/` | Testnet deploy and smoke test |
+| `Dockerfile`, `render.yaml`, [`DEPLOY.md`](DEPLOY.md) | One-service hosting: API, keeper and built web app on one HTTPS origin |
 
 **Who signs what.** In your own household, the server builds each vault call with its own key as the transaction source, so it pays the fee. You sign only your Soroban authorization entry in the browser: a quick account with `authorizeEntry`, a passkey wallet with the passkey kit. The server can refuse to submit, but it can't sign for you. It also refuses to queue an action the caller can't sign themselves, except a 2-of-2 co-signer approval, where the second co-signer adds their signature later from their own account.
 
 **What goes on-chain:** amounts, jar ids, enums (tier, category, uploader role), timestamps, and SHA-256 hashes (receipts, notes, bills, attestations). Never names, phone numbers, messages or files. Receipts and notes are encrypted in the browser (AES-256-GCM, per-jar keys) before upload.
+
+---
+
+## Hosting
+
+The server can host the built web app itself, so RateJar deploys as one Docker service with a disk at `/data`. [`DEPLOY.md`](DEPLOY.md) covers Render (blueprint), Railway and plain Docker.
+
+**Passkey check on a phone** (after hosting, since passkeys need HTTPS):
+
+1. Open the hosted URL on the phone. Tap **Create my account → Passkey wallet → Create**, then confirm with Face ID, a fingerprint or the screen lock.
+2. Finish onboarding as **I send money home**, create a jar, and deposit. Each step asks for the passkey again.
+3. Log out, then **Log in → Passkey wallet**. The same family should come back.
 
 ---
 
@@ -178,4 +208,6 @@ Registry build verification (SEP-58) is still a work in progress, so a published
 - **Data privacy.** No PII on-chain, in line with the Philippine Data Privacy Act (**R.A. 10173**) and **NPC AO 2020-032**. Delete is a crypto-shred: the server deletes the ciphertext and the browser drops the jar key, while the on-chain hash stays as a meaningless fingerprint.
 - **Receipts.** Revisions are append-only (`replaces_hash`), in the spirit of BIR **RMC No. 98-2026** on e-invoices. Merchant invoices in the demo are simulated.
 - **US remittance excise.** The US 1% remittance excise tax (**IRC §4475**) applies to remittances paid in cash, money orders, cashier's checks and similar instruments; transfers funded from a bank account or a US-issued card are outside it. RateJar is a Testnet prototype and not tax advice.
+- **Post-quantum lock.** Only the guardian's authorization is post-quantum. The transaction envelope, the fee payer and the owner's own account still sign with Ed25519, because Protocol 30 doesn't change network-level signatures. The ML-DSA-65 seed is kept in the owner's browser `localStorage`, like a quick account, and is lost if storage is cleared. Turning the lock off needs that key too, so losing it freezes payout changes for that household. Vaults aren't upgradable: the shared demo vault and households created before 2026-12-21 can't turn the lock on (the app says so). `pq_guardian` follows the Stellar docs' ML-DSA account example and is unaudited.
+- **Hosting.** The `Dockerfile` and `render.yaml` are provided, but a hosted deployment is up to whoever runs it. A host without a persistent disk loses accounts and households on restart.
 - **Not audited.** The contracts have unit and integration tests, not a security audit.

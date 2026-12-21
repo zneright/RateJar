@@ -5,6 +5,8 @@
 // Admin token: creating merchant links, crypto-shred, keeper runs (when ADMIN_API_TOKEN is set)
 // Demo only:   /api/demo/* (ENABLE_DEMO_CONTROLS=true; every result is flagged simulated)
 
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import express, { type NextFunction, type Request, type Response } from "express";
 import { ChainError, contractUrl, jarAddress, query } from "./chain.js";
 import { config, contractsConfigured } from "./config.js";
@@ -42,6 +44,7 @@ import { DemoActionError, demoRoleAddresses, isDemoRole, runDemoAction } from ".
 import { invalidateSnapshot, onchainReceipt, vaultSnapshot } from "./vaultState.js";
 import { dryRun, invoke as invokeContract } from "./chain.js";
 import { loadKeypair as loadKey } from "./signers.js";
+import { createGuardian, guardianInfo, guardiansOwnedBy } from "./pqLock.js";
 import { AuthError, bearerToken, createChallenge, endSession, requireSession, sessionAddress, verifyChallenge } from "./auth.js";
 import {
   HouseholdError,
@@ -483,16 +486,58 @@ export function createApp() {
       args: call.args,
       summary: call.summary,
       createdBy: me,
+      guardians: guardiansOwnedBy(vaultId, me),
       ttlLedgers: twoSigners ? 17_280 : 720, // ~1 day for a second co-signer, ~1 hour otherwise
     });
     res.json(json(prepared));
   });
 
   app.post("/api/tx/:id/signatures", requireSession, async (req, res) => {
-    const entry = String((req.body as Record<string, unknown>).entry ?? "");
-    await ensureAccount(res.locals.address as string);
-    const outcome = await addSignature(String(req.params.id), res.locals.address as string, entry);
-    res.json(json(outcome));
+    const body = req.body as Record<string, unknown>;
+    const entry = String(body.entry ?? "");
+    const me = res.locals.address as string;
+    // `as`: the owner adds their post-quantum guardian's ML-DSA-signed entry.
+    let signer = me;
+    if (typeof body.as === "string" && body.as !== me) {
+      const guardian = guardianInfo(body.as);
+      const request = getRequest(String(req.params.id));
+      if (!guardian || guardian.owner !== me || guardian.vault_id !== request.vaultId) {
+        throw new AuthError("You can't sign for that address", 403);
+      }
+      signer = guardian.address;
+    } else {
+      await ensureAccount(me);
+    }
+    try {
+      const outcome = await addSignature(String(req.params.id), signer, entry);
+      res.json(json(outcome));
+    } catch (error) {
+      // A guardian's __check_auth traps inside the ML-DSA host function, which the
+      // host reports only as a missing authorization. Say which signature failed.
+      const request = getRequest(String(req.params.id));
+      const guarded = request.entries.some((e) => guardianInfo(e.address));
+      if (guarded && error instanceof ChainError && /AuthInvalidAction|Crypto/.test(error.message)) {
+        throw new SponsorError(
+          "The post-quantum (ML-DSA-65) signature did not verify on-chain, so the vault refused the change. Use the key this device saved when you turned the lock on.",
+          422,
+        );
+      }
+      throw error;
+    }
+  });
+
+  /** Deploys a CAP-87 post-quantum guardian for the vault owner's ML-DSA-65 key. */
+  app.post("/api/pq/guardian", requireSession, async (req, res) => {
+    const me = res.locals.address as string;
+    const body = req.body as Record<string, unknown>;
+    const vaultId = String(body.vault ?? "");
+    if (vaultId === config.contracts.vault) throw new HouseholdError("The demo household's vault predates the post-quantum lock");
+    if (memberRole(vaultId, me) !== "ofw") throw new AuthError("Only the household's owner can set the post-quantum lock", 403);
+    const snapshot = await vaultSnapshot(true, vaultId);
+    if (!snapshot?.pqLock.supported) {
+      throw new HouseholdError("This vault was deployed before the post-quantum lock existed; vaults can't be upgraded");
+    }
+    res.status(201).json(await createGuardian(vaultId, me, body.publicKey));
   });
 
   app.get("/api/tx/pending", requireSession, (req, res) => {
@@ -550,6 +595,24 @@ export function createApp() {
   app.use("/api", (_req, res) => {
     res.status(404).json({ error: "Not found" });
   });
+
+  // ----- Hosted web app (single-service deploys) -------------------------------------
+  // In development Vite serves the app and proxies /api; in a deploy the server
+  // hosts the built app, so the browser, API and passkeys share one HTTPS origin.
+  if (existsSync(join(config.webDist, "index.html"))) {
+    app.use((_req, res, next) => {
+      res.set("X-Content-Type-Options", "nosniff");
+      res.set("Referrer-Policy", "strict-origin-when-cross-origin");
+      next();
+    });
+    app.use(express.static(config.webDist, { index: false, maxAge: "1h" }));
+    // Client-side routes (/jars, /join/:token, ...) all load the app shell.
+    app.use((req, res, next) => {
+      if (req.method !== "GET" || !req.accepts("html")) return next();
+      res.set("Cache-Control", "no-cache");
+      res.sendFile(join(config.webDist, "index.html"));
+    });
+  }
 
   app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
     if (error instanceof ChainError) {

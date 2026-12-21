@@ -245,6 +245,11 @@ stellar contract bindings typescript --network "$NETWORK" --contract-id "$VAULT_
 info "bindings/oracle_guard, bindings/rate_jar_vault"
 
 # ---------------------------------------------------------------------------
+log "Uploading pq_guardian (CAP-87 post-quantum lock; each household deploys its own)"
+PQ_GUARDIAN_WASM=$(stellar contract upload --network "$NETWORK" --source-account "$DEPLOYER" --wasm "$WASM_DIR/pq_guardian.wasm")
+# A household vault is deployed from the uploaded vault WASM too.
+stellar contract upload --network "$NETWORK" --source-account "$DEPLOYER" --wasm "$WASM_DIR/rate_jar_vault.wasm" >/dev/null
+
 log "Writing $STATE_FILE"
 mkdir -p "$STATE_DIR"
 node scripts/lib/write-state.mjs "$STATE_FILE" \
@@ -263,7 +268,9 @@ node scripts/lib/write-state.mjs "$STATE_FILE" \
   relay_a_pubkey="$RELAY_A_HEX" \
   relay_b_pubkey="$RELAY_B_HEX" \
   oracle_guard_wasm="$(stellar contract info hash --wasm $WASM_DIR/oracle_guard.wasm)" \
-  rate_jar_vault_wasm="$(stellar contract info hash --wasm $WASM_DIR/rate_jar_vault.wasm)"
+  rate_jar_vault_wasm="$(stellar contract info hash --wasm $WASM_DIR/rate_jar_vault.wasm)" \
+  household_vault_wasm="$(stellar contract info hash --wasm $WASM_DIR/rate_jar_vault.wasm)" \
+  pq_guardian_wasm="$PQ_GUARDIAN_WASM"
 
 log "Done"
 cat <<EOF

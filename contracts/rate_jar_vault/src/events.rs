@@ -109,6 +109,11 @@ pub struct OverrideExpired {
     pub override_id: u64,
 }
 
+#[contractevent(topics = ["vault", "pq_guardian"])]
+pub struct PqGuardianSet {
+    pub guardian: Option<Address>,
+}
+
 #[contractevent(topics = ["vault", "freeze"])]
 pub struct FreezeSet {
     pub frozen: bool,

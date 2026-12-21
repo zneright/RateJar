@@ -182,6 +182,8 @@ export async function prepare(input: {
   args: Record<string, unknown>;
   summary: string;
   createdBy: string;
+  /** Post-quantum guardians the caller holds the ML-DSA key for (they sign too). */
+  guardians?: string[];
   /** Ledgers the signatures stay valid: longer when a second person must sign. */
   ttlLedgers: number;
 }): Promise<SigningRequest | (SubmitResult & { submitted: true })> {
@@ -208,7 +210,8 @@ export async function prepare(input: {
   if (needs.length > 0 && !needs.includes(input.createdBy)) {
     throw new SponsorError("This action has to be signed by someone else (for example, the jar's payout person)", 403);
   }
-  if (needs.some((a) => a !== input.createdBy) && input.fn !== "approve_override") {
+  const mine = new Set([input.createdBy, ...(input.guardians ?? [])]);
+  if (needs.some((a) => !mine.has(a)) && input.fn !== "approve_override") {
     throw new SponsorError("This action needs another person's signature", 403);
   }
   const latest = (await server.getLatestLedger()).sequence;
@@ -357,6 +360,37 @@ async function submitOnce(op: xdr.Operation, method: string, vaultId: string): P
   }
   const value = final.returnValue ? scValToNative(final.returnValue) : null;
   return { hash: sent.hash, url: txUrl(sent.hash), result: typeof value === "bigint" ? value.toString() : value };
+}
+
+/**
+ * Deploys a CAP-87 pq_guardian bound to one vault and one ML-DSA-65 public key.
+ * The sponsor pays; the key is public, so nobody needs to sign.
+ */
+export function deployGuardian(vaultId: string, publicKey: Buffer) {
+  return withSponsor(() => deployGuardianNow(vaultId, publicKey));
+}
+
+async function deployGuardianNow(vaultId: string, publicKey: Buffer): Promise<{ guardianId: string; hash: string }> {
+  if (!config.guardianWasmHash) throw new SponsorError("No pq_guardian WASM hash configured (run the deploy script)", 503);
+  const key = sponsor();
+  const tx = await contract.Client.deploy(
+    { vault: vaultId, public_key: publicKey },
+    {
+      wasmHash: config.guardianWasmHash,
+      rpcUrl: config.rpcUrl,
+      networkPassphrase: config.networkPassphrase,
+      publicKey: key.publicKey(),
+      ...contract.basicNodeSigner(key, config.networkPassphrase),
+    },
+  );
+  try {
+    const sent = await tx.signAndSend();
+    const client = sent.result as unknown as contract.Client;
+    const hash = sent.sendTransactionResponse?.hash ?? sent.getTransactionResponse?.txHash ?? "";
+    return { guardianId: client.options.contractId, hash };
+  } catch (error) {
+    throw new ChainError(decode(error), "deploy_guardian");
+  }
 }
 
 /** Deploys a new rate_jar_vault for a household; the sponsor pays, the owner needs no signature. */

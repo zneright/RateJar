@@ -899,3 +899,71 @@ fn jar_limits() {
     );
     assert_eq!(t.vault.jars().len(), 8);
 }
+
+// ----- CAP-87 post-quantum lock -------------------------------------------
+
+/// Addresses that authorized the most recent top-level call.
+fn signers(t: &T) -> std::vec::Vec<Address> {
+    t.env.auths().into_iter().map(|(address, _)| address).collect()
+}
+
+#[test]
+fn pq_lock_guards_payout_changes_and_unfreezing() {
+    let t = setup();
+    let guardian = Address::generate(&t.env);
+
+    // Turning the lock on needs the owner and the new guardian.
+    t.vault.set_pq_guardian(&Some(guardian.clone()));
+    assert_eq!(signers(&t), std::vec![t.owner.clone(), guardian.clone()]);
+    assert_eq!(t.vault.pq_guardian(), Some(guardian.clone()));
+
+    t.vault.set_jar_recipient(&t.jars.tuition, &Address::generate(&t.env));
+    assert_eq!(signers(&t), std::vec![t.owner.clone(), guardian.clone()]);
+
+    // Freezing stays a single signature; lifting the freeze needs the guardian.
+    t.vault.emergency_freeze(&true);
+    assert_eq!(signers(&t), std::vec![t.owner.clone()]);
+    t.vault.emergency_freeze(&false);
+    assert_eq!(signers(&t), std::vec![t.owner.clone(), guardian.clone()]);
+}
+
+#[test]
+fn pq_lock_off_or_swapped_only_with_the_current_guardian() {
+    let t = setup();
+    let first = Address::generate(&t.env);
+    let second = Address::generate(&t.env);
+    t.vault.set_pq_guardian(&Some(first.clone()));
+
+    t.vault.set_pq_guardian(&Some(second.clone()));
+    assert_eq!(signers(&t), std::vec![t.owner.clone(), first.clone(), second.clone()]);
+
+    t.vault.set_pq_guardian(&None);
+    assert_eq!(signers(&t), std::vec![t.owner.clone(), second.clone()]);
+    assert_eq!(t.vault.pq_guardian(), None);
+
+    // Lock off: back to the owner alone.
+    t.vault.set_jar_recipient(&t.jars.tuition, &Address::generate(&t.env));
+    assert_eq!(signers(&t), std::vec![t.owner.clone()]);
+}
+
+#[test]
+fn pq_lock_rejects_the_owner_signing_alone() {
+    use soroban_sdk::{testutils::{MockAuth, MockAuthInvoke}, IntoVal};
+
+    let t = setup();
+    let guardian = Address::generate(&t.env);
+    t.vault.set_pq_guardian(&Some(guardian));
+
+    let recipient = Address::generate(&t.env);
+    let args = (t.jars.tuition, recipient.clone()).into_val(&t.env);
+    t.env.mock_auths(&[MockAuth {
+        address: &t.owner,
+        invoke: &MockAuthInvoke {
+            contract: &t.vault_id,
+            fn_name: "set_jar_recipient",
+            args,
+            sub_invokes: &[],
+        },
+    }]);
+    assert!(t.vault.try_set_jar_recipient(&t.jars.tuition, &recipient).is_err());
+}

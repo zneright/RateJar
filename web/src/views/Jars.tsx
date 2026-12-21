@@ -4,6 +4,7 @@ import { useState } from "react";
 import { JarSetup } from "../components/JarSetup";
 import { JarVessel } from "../components/JarVessel";
 import { HouseholdPanel } from "../components/HouseholdPanel";
+import { PqLockCard } from "../components/PqLockCard";
 import { PageHeader } from "../components/Shell";
 import { Address, Button, Card, DemoKeyBadge, EmptyState, Field, Modal, Pill, Skeleton } from "../components/ui";
 import { api, errorText, type Category, type Jar } from "../lib/api";
@@ -383,8 +384,9 @@ export function Jars() {
         </>
       )}
       {mode === "household" && (
-        <div className="mt-5">
+        <div className="mt-5 grid gap-5">
           <HouseholdPanel />
+          <PqLockCard />
         </div>
       )}
       <Modal open={adding} onClose={() => setAdding(false)} title="Add jars" width="max-w-3xl">
