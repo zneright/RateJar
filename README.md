@@ -150,13 +150,15 @@ OFW sender ──create_order──▶ rate_jar_vault ──peek_validated_rate�
 | `contracts/rate_jar_vault` | Jars, orders, receipts, overrides, attestation hashes, optional post-quantum guardian |
 | `contracts/pq_guardian` | CAP-87 ML-DSA-65 contract account that co-signs lock-protected vault calls |
 | `server/` | Express + TypeScript + SQLite: sessions, households and invites, fee-sponsored user-signed transactions, FX relays, keeper, RPC error decoder, encrypted blob store, merchant links |
-| `web/` | React 19 + Vite 8 + Tailwind v4: landing page, sign-in, onboarding, invite page, Overview, Family Jars, Receipts, Overrides, merchant upload, Judge Playground |
+| `web/` | React 19 + Vite 8 + Tailwind v4: landing page (`/`), the app under `/app` (Overview, Family Jars, Receipts, Overrides), sign-in, onboarding, invite page, merchant upload, Judge Playground; light and dark themes |
 | `scripts/` | Testnet deploy and smoke test |
 | `Dockerfile`, `render.yaml`, [`DEPLOY.md`](DEPLOY.md) | One-service hosting: API, keeper and built web app on one HTTPS origin |
 
 **Who signs what.** In your own household, the server builds each vault call with its own key as the transaction source, so it pays the fee. You sign only your Soroban authorization entry in the browser: a quick account with `authorizeEntry`, a passkey wallet with the passkey kit. The server can refuse to submit, but it can't sign for you. It also refuses to queue an action the caller can't sign themselves, except a 2-of-2 co-signer approval, where the second co-signer adds their signature later from their own account.
 
 **What goes on-chain:** amounts, jar ids, enums (tier, category, uploader role), timestamps, and SHA-256 hashes (receipts, notes, bills, attestations). Never names, phone numbers, messages or files. Receipts and notes are encrypted in the browser (AES-256-GCM, per-jar keys) before upload.
+
+**Design system.** Colours come from the logo: the jar's deep emerald tints the neutrals and the amber lid marks the target rate; red only means blocked or tampered. Light and dark themes are both first-class (the theme is set before first paint, saved per browser, and follows the system until you choose). Type is IBM Plex throughout: Plex Sans with tabular figures for text and numbers, Plex Mono for addresses and hashes. Tokens live in `web/src/index.css`.
 
 ---
 

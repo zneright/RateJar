@@ -58,7 +58,7 @@ export function SignInDialog({ open, onClose, onDone }: { open: boolean; onClose
                   </span>
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-cell text-fg">{a.name || (a.kind === "passkey" ? "Passkey wallet" : "Test account")}</p>
-                    <p className="num text-caption text-fg-3">{shortAddress(a.address, 6, 4)}</p>
+                    <p className="mono text-caption text-fg-3">{shortAddress(a.address, 6, 4)}</p>
                   </div>
                   <Button size="sm" busy={busy === a.address} disabled={busy !== null} onClick={() => run(a.address, async () => a)}>
                     Log in

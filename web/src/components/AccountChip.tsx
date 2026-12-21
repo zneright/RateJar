@@ -116,7 +116,7 @@ export function AccountChip() {
           )}
 
           <div className="flex items-center justify-between gap-3 border-t border-line pt-4">
-            <span className="num text-caption text-fg-3">{shortAddress(account.address, 6, 6)}</span>
+            <span className="mono text-caption text-fg-3">{shortAddress(account.address, 6, 6)}</span>
             <Button
               size="sm"
               variant="ghost"

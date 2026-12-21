@@ -47,7 +47,7 @@ export function JarVessel({
       </defs>
 
       {/* glass */}
-      <path d={BODY} fill="#171D29" stroke="#313C50" strokeWidth="1.5" />
+      <path d={BODY} className="fill-glass stroke-glass-line" strokeWidth="1.5" />
 
       {/* liquid */}
       <g clipPath={`url(#jar-${id})`}>
@@ -56,31 +56,29 @@ export function JarVessel({
           width="120"
           y={y}
           height={height}
-          fill="#22A07B"
-          fillOpacity="0.9"
-          className="jar-liquid"
+          className="jar-liquid fill-liquid"
         />
-        {level > 0 && <rect x="0" width="120" y={y} height="2" fill="#10B981" className="jar-liquid" />}
+        {level > 0 && <rect x="0" width="120" y={y} height="2" className="jar-liquid fill-liquid-top" />}
       </g>
 
       {/* measuring ticks */}
       {[0.25, 0.5, 0.75].map((t) => {
         const ty = BOTTOM - (BOTTOM - TOP) * t;
-        return <line key={t} x1="96" x2={t === 0.5 ? 104 : 101} y1={ty} y2={ty} stroke="#313C50" strokeWidth="1.25" />;
+        return <line key={t} x1="96" x2={t === 0.5 ? 104 : 101} y1={ty} y2={ty} className="stroke-glass-line" strokeWidth="1.25" />;
       })}
 
       {/* glass sheen: a flat stroke, not a glow */}
-      <path d="M22 70V112" stroke="#F3F5F8" strokeOpacity="0.07" strokeWidth="4" strokeLinecap="round" />
+      <path d="M22 70V112" className="stroke-fg" strokeOpacity="0.07" strokeWidth="4" strokeLinecap="round" />
 
       {/* neck + lid */}
-      <rect x="38" y="22" width="44" height="10" rx="2" fill="#171D29" stroke="#313C50" strokeWidth="1.5" />
-      <rect x="30" y="8" width="60" height="16" rx="4" fill="#E08A2E" />
+      <rect x="38" y="22" width="44" height="10" rx="2" className="fill-glass stroke-glass-line" strokeWidth="1.5" />
+      <rect x="30" y="8" width="60" height="16" rx="4" className="fill-lid" />
       <rect x="30" y="19" width="60" height="5" rx="2" fill="#000" fillOpacity="0.18" />
 
       {tier === "Locked" && (
         <g>
-          <rect x="55" y="4" width="10" height="34" rx="2" fill="#9AA4B2" />
-          <circle cx="60" cy="16" r="2" fill="#11161F" />
+          <rect x="55" y="4" width="10" height="34" rx="2" className="fill-seal" />
+          <circle cx="60" cy="16" r="2" className="fill-card" />
         </g>
       )}
     </svg>
@@ -112,11 +110,11 @@ export function JarGlyph({
           <path d={body} />
         </clipPath>
       </defs>
-      <path d={body} fill="#171D29" />
-      {h > 0 && <rect x="0" y={bottom + 0.5 - h} width="24" height={h} fill="#22A07B" clipPath={`url(#g-${id})`} />}
-      <path d={body} fill="none" stroke="#4A566C" strokeWidth="1.25" />
-      <rect x="5.5" y="2" width="13" height="4.5" rx="1.2" fill="#E08A2E" />
-      {tier === "Locked" && <rect x="11" y="0.5" width="2.2" height="9" rx="0.6" fill="#9AA4B2" />}
+      <path d={body} className="fill-glass" />
+      {h > 0 && <rect x="0" y={bottom + 0.5 - h} width="24" height={h} className="fill-liquid" clipPath={`url(#g-${id})`} />}
+      <path d={body} fill="none" className="stroke-glass-line" strokeWidth="1.25" />
+      <rect x="5.5" y="2" width="13" height="4.5" rx="1.2" className="fill-lid" />
+      {tier === "Locked" && <rect x="11" y="0.5" width="2.2" height="9" rx="0.6" className="fill-seal" />}
     </svg>
   );
 }

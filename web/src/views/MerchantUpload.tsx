@@ -6,7 +6,8 @@ import { CheckCircle2, FileUp, Lock, ShieldAlert } from "lucide-react";
 import { BrandLockup } from "../components/BrandMark";
 import { JarGlyph } from "../components/JarVessel";
 import { useEffect, useState } from "react";
-import { Button, Skeleton } from "../components/ui";
+import { Button, SimulatedBadge, Skeleton } from "../components/ui";
+import { ThemeToggle } from "../lib/theme";
 import { api, errorText, type Category } from "../lib/api";
 import { encryptWithFragmentKey } from "../lib/crypto";
 import { formatTime, parseAmount } from "../lib/format";
@@ -48,11 +49,16 @@ export function MerchantUpload({ token }: { token: string }) {
 
   return (
     <div className="flex min-h-screen flex-col items-center px-4 py-8 sm:py-14">
-      <header className="mb-6 flex flex-col items-center gap-1.5">
+      <div className="fixed top-3 right-3">
+        <ThemeToggle />
+      </div>
+      <header className="mb-6 flex flex-col items-center gap-2">
         <BrandLockup />
-        <span className="text-label text-fg-3">Merchant invoice upload</span>
+        <span className="flex items-center gap-2 text-label text-fg-2">
+          Merchant invoice upload <SimulatedBadge>Simulated on Testnet</SimulatedBadge>
+        </span>
       </header>
-      <main className="card w-full max-w-md p-6">
+      <main className="card w-full max-w-md p-6 shadow-float">
         {link === null ? (
           <div className="space-y-3"><Skeleton className="h-6 w-2/3" /><Skeleton className="h-28 w-full" /></div>
         ) : link === "missing" || link.state !== "open" || !hasKey ? (
@@ -84,15 +90,15 @@ export function MerchantUpload({ token }: { token: string }) {
               <p className="mt-1 text-cell text-fg-3">Single use · expires <span className="num">{formatTime(link.expiresAt)}</span></p>
               </div>
             </div>
-            <label className="flex cursor-pointer flex-col items-center justify-center rounded-lg border border-dashed border-line-hover px-6 py-10 text-center hover:border-fg-3">
-              <FileUp className="mb-2 size-5 text-fg-3" />
-              <span className="text-sm">{file ? file.name : "Take a photo or choose a file"}</span>
+            <label className="flex cursor-pointer flex-col items-center justify-center rounded-lg border border-dashed border-line-hover bg-elevated/40 px-6 py-10 text-center transition-colors focus-within:border-brand-bright hover:border-brand-bright hover:bg-elevated">
+              <FileUp className="mb-2 size-5 text-brand-bright" aria-hidden />
+              <span className="text-sm font-medium text-fg">{file ? file.name : "Take a photo or choose a file"}</span>
               <span className="mt-1 text-xs text-fg-3">Encrypted on this device before upload</span>
               <input type="file" accept="image/*,application/pdf" capture="environment" className="sr-only" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
             </label>
             <label className="block">
               <span className="label">Invoice amount (USDC, optional)</span>
-              <input className="field" inputMode="decimal" placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} />
+              <input className="field num" name="amount" autoComplete="off" inputMode="decimal" placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} />
             </label>
             {error && <p className="rounded-lg border border-blocked/30 bg-blocked/10 p-3 text-[13px] text-blocked">{error}</p>}
             <Button variant="primary" className="w-full" busy={busy !== null} disabled={!file || units === null} onClick={upload}>

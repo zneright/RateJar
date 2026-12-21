@@ -9,8 +9,8 @@ import { useApp } from "../lib/store";
 type Variant = "primary" | "action" | "secondary" | "ghost" | "danger";
 
 const VARIANTS: Record<Variant, string> = {
-  primary: "bg-fg text-canvas hover:bg-white",
-  action: "bg-action text-canvas hover:bg-[#2bb58b]",
+  primary: "bg-fg text-canvas hover:bg-primary-hover",
+  action: "bg-action text-on-action hover:bg-action-hover",
   secondary: "bg-elevated text-fg border border-line hover:border-line-hover",
   ghost: "text-fg-2 hover:text-fg hover:bg-elevated",
   danger: "bg-elevated text-blocked border border-line hover:border-blocked/60",
@@ -28,11 +28,11 @@ export function Button({
   const sizes = size === "sm" ? "h-9 px-3 text-[13px] sm:h-8" : "h-11 px-4 text-sm sm:h-[38px]";
   return (
     <button
-      className={`inline-flex items-center justify-center gap-2 rounded-lg font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${sizes} ${VARIANTS[variant]} ${className}`}
+      className={`inline-flex items-center justify-center gap-2 rounded-lg font-medium whitespace-nowrap transition-[background-color,border-color,color,transform] select-none active:translate-y-px disabled:cursor-not-allowed disabled:opacity-45 disabled:active:translate-y-0 ${sizes} ${VARIANTS[variant]} ${className}`}
       disabled={disabled || busy}
       {...rest}
     >
-      {busy && <span className="size-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />}
+      {busy && <span aria-hidden className="size-3.5 animate-spin rounded-full border-2 border-current border-t-transparent motion-reduce:animate-none" />}
       {children}
     </button>
   );
@@ -158,9 +158,9 @@ export function Skeleton({ className = "" }: { className?: string }) {
 export function EmptyState({ icon, title, children }: { icon: ReactNode; title: string; children?: ReactNode }) {
   return (
     <div className="flex flex-col items-center justify-center px-6 py-12 text-center">
-      <div className="mb-3 flex size-10 items-center justify-center rounded-lg border border-line bg-elevated text-fg-3">{icon}</div>
-      <p className="text-sm font-medium text-fg">{title}</p>
-      {children && <div className="mt-1 max-w-sm text-[13px] text-fg-3">{children}</div>}
+      <div className="mb-4 flex size-11 items-center justify-center rounded-xl border border-line bg-elevated text-fg-2">{icon}</div>
+      <p className="text-card-title text-fg">{title}</p>
+      {children && <div className="mt-1.5 max-w-sm text-cell text-fg-2">{children}</div>}
     </div>
   );
 }
@@ -174,17 +174,17 @@ export function Modal({ open, onClose, title, children, width = "max-w-lg" }: { 
   }, [open, onClose]);
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-6" onMouseDown={onClose}>
+    <div className="fixed inset-0 z-50 flex items-end justify-center overscroll-contain bg-scrim p-0 backdrop-blur-[2px] sm:items-center sm:p-6" onMouseDown={onClose}>
       <div
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={`card max-h-[92vh] w-full overflow-y-auto rounded-b-none sm:rounded-[10px] ${width}`}
+        className={`card max-h-[92vh] w-full overflow-y-auto overscroll-contain rounded-b-none pb-[env(safe-area-inset-bottom)] shadow-float sm:rounded-[var(--radius-card)] sm:pb-0 ${width}`}
         onMouseDown={(e) => e.stopPropagation()}
       >
         <header className="flex items-center justify-between border-b border-line px-6 py-4">
           <h2 className="text-card-title">{title}</h2>
-          <button type="button" onClick={onClose} aria-label="Close" className="rounded-md p-1 text-fg-3 hover:bg-elevated hover:text-fg">
+          <button type="button" onClick={onClose} aria-label="Close" className="-mr-1 rounded-md p-1.5 text-fg-3 transition-colors hover:bg-elevated hover:text-fg">
             <X className="size-4" />
           </button>
         </header>

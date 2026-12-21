@@ -1,38 +1,40 @@
 // Pages outside the app shell: the public landing page, first-run setup for a
 // new account, and the /join/:token invite page.
 
-import { ArrowRight, CheckCircle2, Clock3, Fingerprint, HandCoins, Home, Lock, Send, ShieldCheck, Users } from "lucide-react";
+import { ArrowRight, CheckCircle2, Fingerprint, Home, Send, Users } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { BrandLockup } from "../components/BrandMark";
-import { JarVessel } from "../components/JarVessel";
 import { SignInDialog } from "../components/SignInDialog";
 import { ROLE_NAME } from "../components/AccountChip";
 import { Button, Field, Pill } from "../components/ui";
 import { api, errorText, type MemberRole } from "../lib/api";
 import { fundAccount } from "../lib/fund";
-import { formatRate, formatUnits } from "../lib/format";
-import { navigate } from "../lib/router";
+import { formatUnits } from "../lib/format";
+import { Link, navigate, ROUTES } from "../lib/router";
+import { ThemeToggle } from "../lib/theme";
 import { useApp } from "../lib/store";
 
-function Frame({ children, wide = false }: { children: ReactNode; wide?: boolean }) {
-  const { mode, account } = useApp();
+/** Chrome for pages outside the app shell: onboarding, invites and the app gate. */
+export function Frame({ children, wide = false }: { children: ReactNode; wide?: boolean }) {
   return (
     <div className="min-h-screen">
       <header className="mx-auto flex h-16 max-w-[1100px] items-center gap-3 px-4 sm:px-6">
-        <a href="/" onClick={(e) => (e.preventDefault(), navigate("/"))} aria-label="RateJar home">
+        <Link to={ROUTES.landing} aria-label="RateJar home" className="rounded-md">
           <BrandLockup size={26} />
-        </a>
-        <Pill tone="pending" dot className="ml-1 hidden sm:inline-flex">
-          Stellar Testnet
-        </Pill>
-        {mode === "landing" && !account && <LoginButton className="ml-auto" />}
+        </Link>
+        <span className="ml-1 hidden sm:block">
+          <Pill tone="pending" dot>
+            Stellar Testnet
+          </Pill>
+        </span>
+        <ThemeToggle className="ml-auto" />
       </header>
       <main className={`mx-auto px-4 pb-16 sm:px-6 ${wide ? "max-w-[1100px]" : "max-w-[560px]"}`}>{children}</main>
     </div>
   );
 }
 
-function LoginButton({ className = "", children = "Log in", variant = "secondary" }: { className?: string; children?: ReactNode; variant?: "secondary" | "primary" }) {
+export function LoginButton({ className = "", children = "Log in", variant = "secondary" }: { className?: string; children?: ReactNode; variant?: "secondary" | "primary" }) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -44,99 +46,59 @@ function LoginButton({ className = "", children = "Log in", variant = "secondary
   );
 }
 
-// ----- Landing -------------------------------------------------------------------
+// ----- /app with nobody signed in ---------------------------------------------------
 
-const STEPS = [
-  { icon: Send, title: "Pick your rate", text: "Lock dollars and say “send when $1 reaches ₱58.” Change your mind? Cancel any time for a full refund." },
-  { icon: Clock3, title: "RateJar watches", text: "Two price feeds are checked together. A strange spike or an old price is refused, so a glitch can't send your money." },
-  { icon: HandCoins, title: "It lands in jars", text: "When your rate hits, the money splits into your family's jars: groceries, school, bills, emergencies." },
-];
-
-export function Landing() {
-  const { fx, enterDemo } = useApp();
-  const rate = fx?.offChainMedian?.rate;
+/** The app's front door: try the shared demo family or use your own account. */
+export function AppGate() {
+  const { enterDemo } = useApp();
   return (
-    <Frame wide>
-      <section className="grid items-center gap-10 pt-8 pb-14 lg:grid-cols-[1.2fr_1fr] lg:pt-16">
-        <div>
-          <p className="text-label text-amber">Padala that waits for a good rate</p>
-          <h1 className="mt-3 text-[34px] leading-[40px] font-semibold tracking-tight sm:text-[44px] sm:leading-[52px]">
-            Send home when the rate is right. Your family gets it in jars.
-          </h1>
-          <p className="mt-4 max-w-[520px] text-[15px] leading-6 text-fg-2">
-            RateJar holds your dollars on Stellar until the peso rate you picked, then splits them into your family's budget jars. Each person
-            has their own account and only sees what they need.
-          </p>
-          <div className="mt-7 flex flex-wrap gap-3">
-            <LoginButton variant="primary">
-              Create my account <ArrowRight className="size-4" />
-            </LoginButton>
-            <Button
-              onClick={() => {
-                enterDemo();
-                navigate("/");
-              }}
-            >
-              Explore the demo family
-            </Button>
-          </div>
-          <p className="mt-4 text-caption text-fg-3">Testnet only: test money, no real value. No app to install.</p>
+    <Frame>
+      <div className="pt-10 sm:pt-16">
+        <h1 className="text-headline">Open RateJar</h1>
+        <p className="mt-2 text-body text-fg-2">Pick how you want to look around. Everything runs on Stellar Testnet with test money.</p>
+        <div className="mt-8 grid gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              enterDemo();
+              navigate(ROUTES.overview);
+            }}
+            className="group card flex items-start gap-4 p-5 text-left transition-colors hover:border-line-hover"
+          >
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-brand text-[#F3F6F4]">
+              <Users className="size-5" aria-hidden />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-card-title">Explore the demo family</span>
+              <span className="mt-1 block text-cell text-fg-2">
+                A shared family with jars, receipts and requests already in it. Switch between the sender, family member and co-signer.
+              </span>
+            </span>
+            <ArrowRight className="mt-2.5 size-4 text-fg-3 transition-transform group-hover:translate-x-0.5" aria-hidden />
+          </button>
+          <LoginCard />
         </div>
-
-        <div className="card p-6">
-          <div className="flex items-baseline justify-between">
-            <p className="text-label text-fg-3">Today's rate</p>
-            <Pill tone="verified" dot>
-              Live
-            </Pill>
-          </div>
-          <p className="num mt-2 text-[36px] leading-[44px] font-semibold">{rate ? `₱${formatRate(rate, 2)}` : "—"}</p>
-          <p className="text-cell text-fg-3">for $1 · median of two signed feeds</p>
-          <div className="mt-6 flex items-end justify-between gap-2 border-t border-line pt-6">
-            {[
-              { label: "Groceries", fill: 0.62, tier: "Everyday" as const },
-              { label: "School", fill: 0.8, tier: "Locked" as const },
-              { label: "Bills", fill: 0.35, tier: "Everyday" as const },
-              { label: "Emergency", fill: 0.5, tier: "Emergency" as const },
-            ].map((j) => (
-              <div key={j.label} className="flex flex-col items-center gap-2">
-                <JarVessel fill={j.fill} tier={j.tier} width={54} />
-                <span className="text-caption text-fg-3">{j.label}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      <section className="grid gap-5 md:grid-cols-3">
-        {STEPS.map((s, i) => (
-          <div key={s.title} className="card p-6">
-            <div className="flex items-center gap-3">
-              <span className="num flex size-7 items-center justify-center rounded-full border border-line text-caption text-fg-2">{i + 1}</span>
-              <s.icon className="size-4 text-brand-bright" />
-            </div>
-            <h2 className="mt-4 text-card-title">{s.title}</h2>
-            <p className="mt-1.5 text-cell text-fg-2">{s.text}</p>
-          </div>
-        ))}
-      </section>
-
-      <section className="mt-14 grid gap-5 md:grid-cols-3">
-        {[
-          { icon: Users, title: "Everyone has their own login", text: "The sender, family members and co-signers each sign in on their own phone. Nobody shares a password or key." },
-          { icon: Lock, title: "You set the rules", text: "School money stays locked. Emergencies can be OK'd fast by two trusted family members, up to a monthly limit." },
-          { icon: ShieldCheck, title: "Private receipts", text: "Receipts are encrypted on the phone. Only a fingerprint (hash) goes on-chain, so anyone can check a file wasn't changed." },
-        ].map((f) => (
-          <div key={f.title} className="flex gap-3">
-            <f.icon className="mt-0.5 size-5 shrink-0 text-fg-3" />
-            <div>
-              <h3 className="text-card-title">{f.title}</h3>
-              <p className="mt-1 text-cell text-fg-2">{f.text}</p>
-            </div>
-          </div>
-        ))}
-      </section>
+      </div>
     </Frame>
+  );
+}
+
+function LoginCard() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)} className="group card flex items-start gap-4 p-5 text-left transition-colors hover:border-line-hover">
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-line bg-elevated text-fg-2">
+          <Fingerprint className="size-5" aria-hidden />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-card-title">Use my own account</span>
+          <span className="mt-1 block text-cell text-fg-2">Log in or create one with a passkey or a quick test account. You get your own family vault.</span>
+        </span>
+        <ArrowRight className="mt-2.5 size-4 text-fg-3 transition-transform group-hover:translate-x-0.5" aria-hidden />
+      </button>
+      <SignInDialog open={open} onClose={() => setOpen(false)} />
+    </>
   );
 }
 
@@ -234,7 +196,7 @@ export function Onboarding() {
                     const created = await api.createHousehold(`${profile?.name ?? "My"}'s family`);
                     notify({ tone: "verified", title: "Your family vault is live on Testnet", href: created.deployUrl, detail: created.vaultId });
                     await reloadMe();
-                    navigate("/jars");
+                    navigate(ROUTES.jars);
                   })
                 }
                 className="rounded-lg border border-line p-4 text-left transition-colors hover:border-line-hover disabled:opacity-50"
@@ -256,7 +218,7 @@ export function Onboarding() {
         {error && <p className="mt-4 rounded-lg border border-blocked/30 bg-blocked/10 px-3 py-2 text-cell text-blocked">{error}</p>}
         <div className="mt-8 flex items-center justify-between text-caption text-fg-3">
           <span>
-            Signed in as <span className="num">{account?.address.slice(0, 6)}…{account?.address.slice(-4)}</span>
+            Signed in as <span className="mono">{account?.address.slice(0, 6)}…{account?.address.slice(-4)}</span>
           </span>
           <button type="button" className="hover:text-fg-2" onClick={() => void signOut()}>
             Log out
@@ -313,7 +275,7 @@ export function JoinPage({ token }: { token: string }) {
       selectHousehold(household.vaultId);
       await reloadMe();
       notify({ tone: "verified", title: `You joined ${household.name}` });
-      navigate("/jars");
+      navigate(ROUTES.jars);
     } catch (err) {
       setError(errorText(err));
     } finally {

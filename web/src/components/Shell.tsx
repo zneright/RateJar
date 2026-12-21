@@ -5,7 +5,8 @@ import { FlaskConical, LayoutGrid, PiggyBank, Receipt, ShieldCheck, X } from "lu
 import { BrandLockup } from "./BrandMark";
 import type { ReactNode } from "react";
 import { formatAgo, formatRate } from "../lib/format";
-import { Link, usePath } from "../lib/router";
+import { Link, ROUTES, usePath } from "../lib/router";
+import { ThemeToggle } from "../lib/theme";
 import { ROLE_LABEL, useApp, type Role } from "../lib/store";
 import { explorer } from "../lib/explorer";
 import { Pill } from "./ui";
@@ -15,10 +16,10 @@ import { navigate } from "../lib/router";
 import { JudgeDrawer } from "./JudgeDrawer";
 
 const NAV = [
-  { to: "/", label: "Overview", short: "Home", icon: LayoutGrid },
-  { to: "/jars", label: "Family Jars", short: "Jars", icon: PiggyBank },
-  { to: "/receipts", label: "Receipts", short: "Receipts", icon: Receipt },
-  { to: "/overrides", label: "Overrides", short: "Requests", icon: ShieldCheck },
+  { to: ROUTES.overview, label: "Overview", short: "Home", icon: LayoutGrid },
+  { to: ROUTES.jars, label: "Family Jars", short: "Jars", icon: PiggyBank },
+  { to: ROUTES.receipts, label: "Receipts", short: "Receipts", icon: Receipt },
+  { to: ROUTES.overrides, label: "Overrides", short: "Requests", icon: ShieldCheck },
 ] as const;
 
 function NavItem({ to, label, short, icon: Icon, compact }: { to: string; label: string; short: string; icon: typeof LayoutGrid; compact?: boolean }) {
@@ -29,7 +30,7 @@ function NavItem({ to, label, short, icon: Icon, compact }: { to: string; label:
       <Link
         to={to}
         aria-current={active ? "page" : undefined}
-        className={`relative flex min-h-14 flex-1 flex-col items-center justify-center gap-1 text-caption font-medium ${active ? "text-fg" : "text-fg-3"}`}
+        className={`relative flex min-h-14 flex-1 flex-col items-center justify-center gap-1 text-caption font-medium transition-colors ${active ? "text-fg" : "text-fg-3 hover:text-fg-2"}`}
       >
         {active && <span className="absolute top-0 h-0.5 w-8 rounded-full bg-brand-bright" />}
         <Icon className={`size-5 ${active ? "text-brand-bright" : ""}`} />
@@ -41,11 +42,12 @@ function NavItem({ to, label, short, icon: Icon, compact }: { to: string; label:
     <Link
       to={to}
       aria-current={active ? "page" : undefined}
-      className={`flex h-9 items-center gap-3 rounded-lg px-3 text-sm transition-colors ${
+      className={`relative flex h-9 items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors ${
         active ? "bg-elevated text-fg" : "text-fg-2 hover:bg-elevated/60 hover:text-fg"
       }`}
     >
-      <Icon className="size-4" />
+      {active && <span aria-hidden className="absolute top-2 bottom-2 -left-3 w-0.5 rounded-full bg-brand-bright" />}
+      <Icon className={`size-4 ${active ? "text-brand-bright" : ""}`} aria-hidden />
       {label}
     </Link>
   );
@@ -54,13 +56,13 @@ function NavItem({ to, label, short, icon: Icon, compact }: { to: string; label:
 function Sidebar() {
   const { config, state, mode, household } = useApp();
   return (
-    <aside className="fixed inset-y-0 left-0 hidden w-[232px] flex-col border-r border-line bg-canvas lg:flex">
+    <aside className="fixed inset-y-0 left-0 hidden w-[232px] flex-col border-r border-line bg-card lg:flex">
       <div className="flex h-16 items-center gap-2.5 px-5">
-        <Link to="/" aria-label="RateJar home" className="rounded-md">
+        <Link to={ROUTES.landing} aria-label="RateJar home page" className="rounded-md">
           <BrandLockup subtitle="Target-rate padala vault" />
         </Link>
       </div>
-      <nav className="flex flex-col gap-0.5 px-3 pt-2">
+      <nav aria-label="App" className="flex flex-col gap-0.5 px-3 pt-2">
         {NAV.map((item) => (
           <NavItem key={item.to} {...item} />
         ))}
@@ -119,12 +121,14 @@ function TopBar() {
   const { setJudgeOpen, mode } = useApp();
   return (
     <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-line bg-canvas/95 px-4 backdrop-blur sm:px-6">
-      <Pill tone="pending" dot className="hidden sm:inline-flex">
-        Stellar Testnet
-      </Pill>
-      <div className="flex items-center gap-2 lg:hidden">
+      <Link to={ROUTES.landing} aria-label="RateJar home page" className="flex items-center gap-2 rounded-md lg:hidden">
         <BrandLockup size={24} />
-      </div>
+      </Link>
+      <span className="hidden sm:block">
+        <Pill tone="pending" dot>
+          Stellar Testnet
+        </Pill>
+      </span>
       <div className="ml-auto flex items-center gap-2">
         {mode === "demo" ? (
           <>
@@ -136,13 +140,14 @@ function TopBar() {
         ) : (
           <AccountChip />
         )}
+        <ThemeToggle />
         <button
           type="button"
           onClick={() => setJudgeOpen(true)}
           aria-label="Judge Playground"
-          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line px-3 text-[12px] font-medium whitespace-nowrap text-fg-2 transition-colors hover:border-line-hover hover:text-fg"
+          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line px-2.5 text-[12px] font-medium whitespace-nowrap text-fg-2 transition-colors hover:border-line-hover hover:bg-elevated hover:text-fg lg:h-8 xl:px-3"
         >
-          <FlaskConical className="size-3.5" />
+          <FlaskConical className="size-4 xl:size-3.5" aria-hidden />
           <span className="hidden xl:inline">Judge Playground</span>
         </button>
       </div>
@@ -153,9 +158,9 @@ function TopBar() {
 function Toasts() {
   const { toasts, dismiss } = useApp();
   return (
-    <div className="pointer-events-none fixed right-4 bottom-20 z-[60] flex w-[min(380px,calc(100vw-2rem))] flex-col gap-2 lg:bottom-4">
+    <div aria-live="polite" className="pointer-events-none fixed right-4 bottom-20 z-[60] flex w-[min(380px,calc(100vw-2rem))] flex-col gap-2 lg:bottom-4">
       {toasts.map((toast) => (
-        <div key={toast.id} role="status" className="card pointer-events-auto p-4 shadow-[0_8px_24px_rgba(0,0,0,0.35)]">
+        <div key={toast.id} role="status" className="card pointer-events-auto p-4 shadow-float">
           <div className="flex items-start gap-3">
             <span
               className={`mt-1.5 size-2 shrink-0 rounded-full ${
@@ -216,7 +221,7 @@ function RoleHint() {
           className="text-cell font-medium text-fg hover:underline"
           onClick={() => {
             leaveDemo();
-            navigate("/");
+            navigate(account ? ROUTES.overview : ROUTES.landing);
           }}
         >
           {account ? "Back to my family" : "Make my own family →"}
@@ -236,6 +241,9 @@ export function Shell({ children }: { children: ReactNode }) {
   const { stateError, config, mode } = useApp();
   return (
     <div className="min-h-screen">
+      <a href="#main" className="skip-link">
+        Skip to content
+      </a>
       <Sidebar />
       <div className="lg:pl-[232px]">
         <TopBar />
@@ -251,7 +259,7 @@ export function Shell({ children }: { children: ReactNode }) {
             Can't reach the RateJar API: {stateError}
           </div>
         )}
-        <main className="mx-auto max-w-[1240px] px-4 py-6 pb-24 sm:px-6 lg:py-8 lg:pb-10">{children}</main>
+        <main id="main" className="mx-auto max-w-[1240px] px-4 py-6 pb-28 sm:px-6 lg:py-8 lg:pb-12">{children}</main>
       </div>
       <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-canvas/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden">
         {NAV.map((item) => (
@@ -268,8 +276,8 @@ export function PageHeader({ title, description, action }: { title: string; desc
   return (
     <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
       <div>
-        <h1 className="text-page-title">{title}</h1>
-        {description && <p className="mt-1 text-sm text-fg-2">{description}</p>}
+        <h1 className="text-page-title text-fg">{title}</h1>
+        {description && <p className="mt-1.5 max-w-[46rem] text-body text-fg-2">{description}</p>}
       </div>
       {action}
     </div>

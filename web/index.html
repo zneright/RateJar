@@ -2,11 +2,29 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="color-scheme" content="dark" />
-    <meta name="theme-color" content="#0A0D12" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#F3F6F4" />
+    <meta
+      name="description"
+      content="RateJar holds your dollars until the peso rate you picked, then splits the padala into your family's budget jars. Stellar Testnet."
+    />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <title>RateJar — Target-rate padala vault (Stellar Testnet)</title>
+    <script>
+      // Pick the theme before first paint so there is no flash of the wrong one:
+      // a saved choice wins, otherwise follow the system.
+      (function () {
+        var saved = null;
+        try {
+          saved = localStorage.getItem("ratejar-theme");
+        } catch (e) {}
+        var dark = saved ? saved === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
+        var root = document.documentElement;
+        root.dataset.theme = dark ? "dark" : "light";
+        document.querySelector('meta[name="theme-color"]').setAttribute("content", dark ? "#0A0F0D" : "#F3F6F4");
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

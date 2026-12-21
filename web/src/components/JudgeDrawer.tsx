@@ -2,8 +2,8 @@
 // Six one-click proofs that run real Stellar Testnet transactions and show
 // each step's Stellar Expert link or decoded contract error.
 
-import { CheckCircle2, CircleDashed, ExternalLink, Info, Loader2, OctagonX, Play, ShieldX, X } from "lucide-react";
-import { useCallback, useRef, useState, type ReactNode } from "react";
+import { CheckCircle2, CircleDashed, ExternalLink, FlaskConical, Info, Loader2, OctagonX, Play, ShieldX, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, errorText } from "../lib/api";
 import { formatRate } from "../lib/format";
 import {
@@ -246,41 +246,64 @@ export function JudgeDrawer() {
     }
   };
 
+  useEffect(() => {
+    if (!judgeOpen) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setJudgeOpen(false);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [judgeOpen, setJudgeOpen]);
+
   if (!judgeOpen) return null;
   const passed = [p1, p2, p3, p4, p5, p6].filter((p) => p.run === "passed").length;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/50" onMouseDown={() => setJudgeOpen(false)}>
+    <div className="fixed inset-0 z-50 overscroll-contain bg-scrim" onMouseDown={() => setJudgeOpen(false)}>
       <aside
         role="dialog"
+        aria-modal="true"
         aria-label="Judge Playground"
-        className="absolute inset-y-0 right-0 flex w-full max-w-[540px] flex-col border-l border-line bg-card"
+        className="absolute inset-y-0 right-0 flex w-full max-w-[560px] flex-col border-l border-line bg-card shadow-float"
         onMouseDown={(e) => e.stopPropagation()}
       >
         <header className="flex items-start justify-between gap-4 border-b border-line px-5 py-4 sm:px-6">
-          <div>
-            <h2 className="text-card-title">Judge Playground</h2>
-            <p className="mt-0.5 text-cell text-fg-2">Testnet Verification Suite — Simulated Triggers Labeled</p>
-            <p className="mt-1 text-caption text-fg-3">
-              Every step is a real Stellar Testnet transaction signed with a Demo Testnet Key. <span className="num">{passed}</span>/6 passed this session.
-            </p>
+          <div className="flex gap-3">
+            <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg bg-brand text-[#F3F6F4]">
+              <FlaskConical className="size-4" aria-hidden />
+            </span>
+            <div>
+              <h2 className="text-card-title">Judge Playground</h2>
+              <p className="mt-0.5 text-cell text-fg-2">Testnet Verification Suite — Simulated Triggers Labeled</p>
+              <p className="mt-1 text-caption text-fg-3">
+                Every step is a real Stellar Testnet transaction signed with a Demo Testnet Key. <span className="num">{passed}</span>/6 passed this session.
+              </p>
+            </div>
           </div>
-          <button type="button" onClick={() => setJudgeOpen(false)} aria-label="Close" className="rounded-md p-1 text-fg-3 hover:bg-elevated hover:text-fg">
+          <button type="button" onClick={() => setJudgeOpen(false)} aria-label="Close" className="-mr-1 rounded-md p-1.5 text-fg-3 transition-colors hover:bg-elevated hover:text-fg">
             <X className="size-4" />
           </button>
         </header>
+        <div className="flex gap-1 px-5 pt-3 sm:px-6" aria-hidden>
+          {[p1, p2, p3, p4, p5, p6].map((p, i) => (
+            <span
+              key={i}
+              className={`h-1 flex-1 rounded-full transition-colors ${
+                p.run === "passed" ? "bg-verified" : p.run === "failed" ? "bg-blocked" : p.run === "running" ? "bg-pending" : "bg-line"
+              }`}
+            />
+          ))}
+        </div>
 
-        <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3 sm:px-6">
+        <div className="flex items-center justify-between gap-3 border-b border-line px-5 pt-2.5 pb-3 sm:px-6">
           <p className="text-caption text-fg-3">Takes about 2–3 minutes for all six.</p>
           <Button size="sm" variant="primary" busy={allRunning} disabled={disabled} onClick={runAll}>
             <Play className="size-3.5" /> Run all 6
           </Button>
         </div>
 
-        <div className="flex-1 space-y-3 overflow-y-auto p-4 sm:p-5">
+        <div className="flex-1 space-y-3 overflow-y-auto overscroll-contain p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-5">
           {!config?.demoControls && (
             <p className="rounded-lg border border-line bg-elevated px-4 py-3 text-cell text-fg-2">
-              Demo signing is off on this server. Start it with <span className="num">ENABLE_DEMO_CONTROLS=true</span> to run the proofs.
+              Demo signing is off on this server. Start it with <span className="mono">ENABLE_DEMO_CONTROLS=true</span> to run the proofs.
             </p>
           )}
           <ProofCard def={PROOFS[0]!} state={p1.run} steps={p1.steps} disabled={disabled} onRun={run1} />

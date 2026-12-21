@@ -21,6 +21,7 @@ import { JarVessel } from "../components/JarVessel";
 import { loadDefaultSplit, normalizeSplits } from "../lib/jarPlanner";
 import { useApp, useNow } from "../lib/store";
 import { explorer } from "../lib/explorer";
+import { useChartColors } from "../lib/theme";
 
 const STATUS_TEXT: Record<Order["status"], string> = {
   Pending: "Waiting for rate",
@@ -46,6 +47,7 @@ function median(values: bigint[]): bigint | null {
 // ----- Rate chart -------------------------------------------------------------
 
 function RateChart({ target }: { target: bigint | null }) {
+  const c = useChartColors();
   const [points, setPoints] = useState<{ t: number; relay_a?: number; relay_b?: number }[] | null>(null);
 
   useEffect(() => {
@@ -91,40 +93,43 @@ function RateChart({ target }: { target: bigint | null }) {
     <div className="h-[260px]">
       <ResponsiveContainer width="100%" height="100%">
         <LineChart data={points} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
-          <CartesianGrid stroke="#232B3A" vertical={false} />
+          <CartesianGrid stroke={c.grid} vertical={false} />
           <XAxis
             dataKey="t"
             type="number"
             domain={["dataMin", "dataMax"]}
             tickFormatter={(t: number) => new Date(t * 1000).toLocaleTimeString("en-PH", { hour: "2-digit", minute: "2-digit" })}
-            stroke="#667085"
-            tick={{ fontSize: 11, fontFamily: "JetBrains Mono Variable, ui-monospace" }}
+            stroke={c.axis}
+            tick={{ fontSize: 11, fontFamily: c.mono, fill: c.axis }}
             tickLine={false}
-            axisLine={{ stroke: "#232B3A" }}
+            axisLine={{ stroke: c.grid }}
           />
           <YAxis
             domain={[lo - pad, hi + pad]}
             tickFormatter={(v: number) => v.toFixed(2)}
-            stroke="#667085"
-            tick={{ fontSize: 11, fontFamily: "JetBrains Mono Variable, ui-monospace" }}
+            stroke={c.axis}
+            tick={{ fontSize: 11, fontFamily: c.mono, fill: c.axis }}
             tickLine={false}
             axisLine={false}
             width={48}
           />
           <Tooltip
-            contentStyle={{ background: "#171D29", border: "1px solid #232B3A", borderRadius: 8, fontSize: 12 }}
+            contentStyle={{ background: c.surface, border: `1px solid ${c.line}`, borderRadius: 8, fontSize: 12, color: c.fg }}
+            labelStyle={{ color: c.fg2 }}
+            itemStyle={{ color: c.fg, fontFamily: c.mono }}
+            cursor={{ stroke: c.line }}
             labelFormatter={(t) => new Date(Number(t) * 1000).toLocaleString("en-PH")}
             formatter={(v, name) => [`₱${Number(v).toFixed(4)}`, name === "relay_a" ? "Relay A (ECB)" : "Relay B (open.er-api)"]}
           />
           <Legend
             formatter={(name) => (name === "relay_a" ? "Relay A · ECB reference" : "Relay B · open.er-api")}
-            wrapperStyle={{ fontSize: 12, color: "#9AA4B2" }}
+            wrapperStyle={{ fontSize: 12, color: c.fg2 }}
           />
           {targetNum && (
-            <ReferenceLine y={targetNum} stroke="#E08A2E" strokeDasharray="4 4" label={{ value: `Target ₱${targetNum.toFixed(2)}`, fill: "#E08A2E", fontSize: 11, fontFamily: "JetBrains Mono Variable, ui-monospace", position: "insideTopRight" }} />
+            <ReferenceLine y={targetNum} stroke={c.target} strokeDasharray="4 4" label={{ value: `Target ₱${targetNum.toFixed(2)}`, fill: c.target, fontSize: 11, fontFamily: c.mono, position: "insideTopRight" }} />
           )}
-          <Line type="stepAfter" dataKey="relay_a" stroke="#F3F5F8" strokeWidth={1.5} dot={false} connectNulls isAnimationActive={false} />
-          <Line type="stepAfter" dataKey="relay_b" stroke="#9AA4B2" strokeWidth={1.5} dot={false} connectNulls isAnimationActive={false} />
+          <Line type="stepAfter" dataKey="relay_a" stroke={c.fg} strokeWidth={1.5} dot={false} connectNulls isAnimationActive={false} />
+          <Line type="stepAfter" dataKey="relay_b" stroke={c.brand} strokeWidth={1.5} dot={false} connectNulls isAnimationActive={false} />
         </LineChart>
       </ResponsiveContainer>
     </div>
@@ -308,7 +313,7 @@ function CreateOrderForm({ midRate, onTarget }: { midRate: bigint | null; onTarg
             ] as const
           ).map(([value, label]) => (
             <label key={value} className={`flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2.5 text-[13px] ${fallback === value ? "border-line-hover bg-elevated text-fg" : "border-line text-fg-2"}`}>
-              <input type="radio" name="fallback" checked={fallback === value} onChange={() => setFallback(value)} className="accent-[#22A07B]" />
+              <input type="radio" name="fallback" checked={fallback === value} onChange={() => setFallback(value)} className="accent-brand-bright" />
               {label}
             </label>
           ))}
@@ -421,26 +426,26 @@ function OrdersTable() {
         <table className="w-full min-w-[760px] text-left text-cell">
           <thead className="text-label text-fg-3">
             <tr className="border-b border-line">
-              {["Order", "Amount", "Send at", "Status", "Time", "Sent at (rate / after fee)", "Proof", ""].map((h) => (
-                <th key={h} className="px-6 py-3 font-medium">{h}</th>
+              {["Order", "Amount", "Send at", "Status", "Time", "Sent / after fee", "Proof", ""].map((h) => (
+                <th key={h} className="px-4 py-3 font-medium whitespace-nowrap first:pl-6 last:pr-6">{h}</th>
               ))}
             </tr>
           </thead>
           <tbody>
             {orders.map((order) => (
-              <tr key={order.id} className="border-b border-line last:border-0">
-                <td className="num px-6 py-3.5 text-fg-2">#{order.id}</td>
-                <td className="num px-6 py-3.5">{formatUsdc(order.amount)} USDC</td>
-                <td className="num px-6 py-3.5">₱{formatRate(order.targetRate, 2)}</td>
-                <td className="px-6 py-3.5"><Pill tone={STATUS_TONE[order.status]} dot>{STATUS_TEXT[order.status]}</Pill></td>
-                <td className="px-6 py-3.5 text-fg-2">{timeLeft(order)}</td>
-                <td className="num px-6 py-3.5">
+              <tr key={order.id} className="border-b border-line transition-colors last:border-0 hover:bg-elevated/50">
+                <td className="num px-4 py-3.5 pl-6 whitespace-nowrap text-fg-2">#{order.id}</td>
+                <td className="num px-4 py-3.5 whitespace-nowrap">{formatUsdc(order.amount)} USDC</td>
+                <td className="num px-4 py-3.5 whitespace-nowrap">₱{formatRate(order.targetRate, 2)}</td>
+                <td className="px-4 py-3.5 whitespace-nowrap"><Pill tone={STATUS_TONE[order.status]} dot>{STATUS_TEXT[order.status]}</Pill></td>
+                <td className="px-4 py-3.5 whitespace-nowrap text-fg-2">{timeLeft(order)}</td>
+                <td className="num px-4 py-3.5 whitespace-nowrap">
                   {order.status === "Settled" ? `₱${formatRate(order.settledRate, 2)} / ₱${formatRate(order.effectiveRate, 2)}` : <span className="text-fg-3">—</span>}
                 </td>
-                <td className="px-6 py-3.5">
-                  {order.attestationHash ? <span className="num text-fg-3" title={`Travel-Rule attestation SHA-256: ${order.attestationHash}`}>{order.attestationHash.slice(0, 10)}…</span> : "—"}
+                <td className="px-4 py-3.5 whitespace-nowrap">
+                  {order.attestationHash ? <span className="mono text-fg-3" title={`Travel-Rule attestation SHA-256: ${order.attestationHash}`}>{order.attestationHash.slice(0, 10)}…</span> : "—"}
                 </td>
-                <td className="px-6 py-3.5">{actions(order)}</td>
+                <td className="px-4 py-3.5 pr-6">{actions(order)}</td>
               </tr>
             ))}
           </tbody>
