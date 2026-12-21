@@ -1,7 +1,8 @@
-import { ArrowDownToLine, Fingerprint, Link2, PiggyBank, Plus, QrCode } from "lucide-react";
+import { Fingerprint, Link2, PiggyBank, Plus, QrCode } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { JarSetup } from "../components/JarSetup";
+import { SendMoneyForm } from "../components/SendMoney";
 import { JarVessel } from "../components/JarVessel";
 import { HouseholdPanel } from "../components/HouseholdPanel";
 import { PqLockCard } from "../components/PqLockCard";
@@ -86,7 +87,7 @@ function MerchantQrModal({ jar, onClose }: { jar: Jar; onClose: () => void }) {
 // ----- Jar card --------------------------------------------------------------
 
 function JarCard({ jar, share, level }: { jar: Jar; share: number; level: number }) {
-  const { role, act, wallet, state, config, notify, refresh, mode, account, members, nameOf, balance, reloadMe } = useApp();
+  const { role, act, wallet, state, config, notify, refresh, mode, account, members, nameOf, balance, reloadMe, trackTx } = useApp();
   const [amount, setAmount] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [qrOpen, setQrOpen] = useState(false);
@@ -117,11 +118,15 @@ function JarCard({ jar, share, level }: { jar: Jar; share: number; level: number
 
   const claimPasskey = () =>
     run("passkey", async () => {
+      const base = { method: "claim_from_jar", passkey: true, args: { jarId: jar.id, amount: units!.toString() } };
+      trackTx({ ...base, stage: "sign" });
       try {
         const hash = await (await loadWallet()).claimWithPasskey(state!.vault.id, jar.id, units!);
+        trackTx({ ...base, stage: "done", result: { hash, url: explorer.tx(hash) } });
         notify({ tone: "verified", title: `Claimed ${amount} USDC with passkey (fee sponsored)`, href: explorer.tx(hash), detail: hash });
         await refresh(true);
       } catch (error) {
+        trackTx(null);
         notify({ tone: "blocked", title: "Passkey claim failed", detail: errorText(error) });
       }
     });
@@ -206,7 +211,7 @@ function JarCard({ jar, share, level }: { jar: Jar; share: number; level: number
             </Button>
           </div>
         )}
-        {(own ? role === "ofw" || iAmRecipient : role === "family" || role === "ofw") && (
+        {(own ? iAmRecipient : role === "family") && (
           <div className="flex gap-2">
             <input className="field" inputMode="decimal" placeholder="Amount (USDC)" value={amount} onChange={(e) => setAmount(e.target.value)} aria-label={`Amount for ${jarLabel(jar.kind)}`} />
             {role === "family" && passkeyRecipient && (
@@ -224,16 +229,7 @@ function JarCard({ jar, share, level }: { jar: Jar; share: number; level: number
                 Claim
               </Button>
             )}
-            {role === "ofw" && (
-              <Button
-                variant="action"
-                busy={busy === "deposit"}
-                disabled={!units || busy !== null || !canSign}
-                onClick={() => run("deposit", () => act("deposit_to_jar", { jarId: jar.id, amount: units!.toString() }, `Deposited ${amount} USDC via ${jar.address.slice(0, 6)}…`))}
-              >
-                <ArrowDownToLine className="size-4" /> Deposit
-              </Button>
-            )}
+
           </div>
         )}
 
@@ -347,11 +343,16 @@ export function Jars() {
   const jars = state?.jars;
   const [adding, setAdding] = useState(false);
   const isOfw = role === "ofw";
+  const ready = Boolean(jars?.length);
+  // Arriving from Overview's "Send money" button: scroll to the form once it exists.
+  useEffect(() => {
+    if (ready && window.location.hash === "#send") document.getElementById("send")?.scrollIntoView({ behavior: "smooth" });
+  }, [ready]);
   return (
     <>
       <PageHeader
         title="Family Jars"
-        description="Each jar holds money for one need, like groceries or school. Every jar has its own address (W…), so money sent there lands in the right jar."
+        description="Each jar holds money for one need, like groceries or school. Send money into them here; the person a jar pays out to claims from it."
         action={
           isOfw && jars && jars.length > 0 && jars.length < 8 ? (
             <Button variant="secondary" size="sm" onClick={() => setAdding(true)}>
@@ -377,6 +378,11 @@ export function Jars() {
       ) : (
         <>
           <JarShelf jars={jars} />
+          {isOfw && (
+            <Card id="send" title="Send money" className="mt-5 scroll-mt-24">
+              <SendMoneyForm />
+            </Card>
+          )}
           <div className="mt-5 grid gap-5 md:grid-cols-2">
             {jars.map((jar) => <JarCard key={jar.id} jar={jar} share={shareOf(jar, jars)} level={levelOf(jar, jars)} />)}
           </div>

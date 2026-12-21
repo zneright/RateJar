@@ -1,6 +1,7 @@
 // Application chrome: fixed 232px sidebar (bottom nav on mobile), top bar with
 // Testnet pill, role switcher, account chip, Exit demo / Log out and Judge Playground trigger.
 
+import { TxOverlay } from "./TxOverlay";
 import { FlaskConical, LayoutGrid, LogOut, PiggyBank, Receipt, ShieldCheck, X } from "lucide-react";
 import { BrandLockup } from "./BrandMark";
 import type { ReactNode } from "react";
@@ -305,6 +306,7 @@ export function Shell({ children }: { children: ReactNode }) {
         ))}
       </nav>
       <Toasts />
+      <TxOverlay />
       <JudgeDrawer />
     </div>
   );

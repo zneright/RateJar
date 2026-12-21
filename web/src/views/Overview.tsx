@@ -1,4 +1,5 @@
-import { ArrowUpRight, Ban, ListOrdered, Zap } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Ban, Clock, ListOrdered, Zap } from "lucide-react";
+import { navigate, ROUTES } from "../lib/router";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { CartesianGrid, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { PageHeader } from "../components/Shell";
@@ -163,231 +164,6 @@ function HowItWorks() {
 
 // ----- Create order -----------------------------------------------------------
 
-const DAY = 86_400_000;
-const SEND_BY_PRESETS = [
-  { label: "Tomorrow", ms: DAY },
-  { label: "In 3 days", ms: 3 * DAY },
-  { label: "In a week", ms: 7 * DAY },
-  { label: "In a month", ms: 30 * DAY },
-];
-
-/** datetime-local wants local wall-clock time with no zone. */
-function toLocalInput(d: Date): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-function CreateOrderForm({ midRate, onTarget }: { midRate: bigint | null; onTarget: (rate: bigint | null) => void }) {
-  const { state, act, role, config, notify, canSign, mode, balance, household } = useApp();
-  const jars = state?.jars ?? [];
-  const [amount, setAmount] = useState("10");
-  const [target, setTarget] = useState("");
-  const [spread, setSpread] = useState("1");
-  // Like a calendar invite: pick the latest date and time to wait until.
-  const [sendBy, setSendBy] = useState(() => toLocalInput(new Date(Date.now() + DAY)));
-  const [fallback, setFallback] = useState<"Refund" | "SendAtCurrent">("Refund");
-  const [splits, setSplits] = useState<Record<number, string>>({});
-  // Seed the split from the one chosen at jar setup, or share it evenly.
-  const jarKey = jars.map((j) => j.id).join(",");
-  useEffect(() => {
-    if (jars.length === 0) return;
-    const saved = loadDefaultSplit(household && mode === "household" ? `${household.vaultId}:${household.familyId}` : "");
-    const usable = saved && jars.every((j) => j.id in saved) && jars.reduce((t, j) => t + (saved[j.id] ?? 0), 0) === 100;
-    const even = normalizeSplits(jars.map(() => 1));
-    setSplits(Object.fromEntries(jars.map((j, i) => [j.id, String(usable ? saved![j.id] : even[i])])));
-  }, [jarKey]);
-  const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    if (!target && midRate) setTarget(formatRate(midRate, 2));
-  }, [midRate, target]);
-
-  const targetRate = parseAmount(target, 7);
-  const spreadBps = spread.trim() === "" ? NaN : Math.round(Number(spread) * 100);
-  const amountUnits = parseAmount(amount);
-  const splitTotal = jars.reduce((sum, jar) => sum + (Number(splits[jar.id]) || 0), 0);
-  const effective = targetRate && Number.isFinite(spreadBps) ? applySpread(targetRate, spreadBps) : null;
-  // Floor: the effective rate may slip at most 0.5% below the quoted effective target.
-  const floor = effective ? (effective * 9_950n) / 10_000n : null;
-  const netPhp = effective && amountUnits ? convertToPhp(amountUnits, effective) : null;
-
-  useEffect(() => onTarget(targetRate), [targetRate, onTarget]);
-
-  const sendByTime = new Date(sendBy).getTime();
-  const sendByError = !Number.isFinite(sendByTime)
-    ? "Pick a date and time"
-    : sendByTime < Date.now() + 5 * 60_000
-      ? "At least 5 minutes from now"
-      : sendByTime > Date.now() + 90 * DAY
-        ? "At most 90 days from now"
-        : null;
-
-  const valid =
-    amountUnits !== null && amountUnits > 0n && targetRate !== null && targetRate > 0n &&
-    spreadBps >= 0 && spreadBps <= 1000 && splitTotal === 100 && sendByError === null;
-
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!valid || !state || !floor) return;
-    setBusy(true);
-    try {
-      // Travel-Rule stub: parties are hashed with a per-order salt before they
-      // ever leave the browser; only the attestation's SHA-256 goes on-chain.
-      const salt = crypto.randomUUID();
-      const family = jars[0]?.recipient ?? "";
-      const attestation = await api.attest({
-        partnerId: "ratejar-demo-partner",
-        senderHash: await sha256Text(`${state.vault.owner}:${salt}`),
-        recipientHash: await sha256Text(`${family}:${salt}`),
-        amountUsdc: amount,
-      });
-      await act(
-        "create_order",
-        {
-          amount: amountUnits!.toString(),
-          targetRate: targetRate!.toString(),
-          partnerSpreadBps: spreadBps,
-          minEffectiveRate: floor.toString(),
-          splits: jars
-            .filter((jar) => Number(splits[jar.id]) > 0)
-            .map((jar) => ({ jarId: jar.id, bps: Number(splits[jar.id]) * 100 })),
-          deadlineTs: Math.floor(new Date(sendBy).getTime() / 1000),
-          fallback,
-          attestationHash: attestation.hash,
-        },
-        `Locked. It sends when $1 reaches ₱${formatRate(targetRate!, 2)}`,
-      );
-    } catch (error) {
-      notify({ tone: "blocked", title: "Could not create order", detail: errorText(error) });
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  if (role !== "ofw") {
-    return mode === "household" ? <RoleNote>Only the family member abroad (the OFW sender) sends money. You'll see each padala here when it lands in your jars.</RoleNote> : <RoleNote>Only the OFW sender sends money. Tap <strong className="text-fg">OFW Sender</strong> at the top to try it.</RoleNote>;
-  }
-
-  return (
-    <form onSubmit={submit} className="space-y-5">
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field
-          label="How much to send (USDC)"
-          hint={mode === "household" && balance !== null ? `You have $${formatUnits(balance)}` : undefined}
-        >
-          <div className="flex gap-2">
-            <input className="field" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
-            {mode === "household" && <AddMoneyButton variant="secondary" className="h-auto shrink-0" />}
-          </div>
-        </Field>
-        <Field label="Send when $1 reaches (₱)" hint={midRate ? `Today $1 = ₱${formatRate(midRate, 2)}` : undefined}>
-          <input className="field" inputMode="decimal" value={target} onChange={(e) => setTarget(e.target.value)} />
-        </Field>
-        <Field label="Cash-out fee (%)" hint="What the cash-out partner keeps. Up to 10%.">
-          <input className="field" inputMode="decimal" value={spread} onChange={(e) => setSpread(e.target.value)} />
-        </Field>
-        <Field label="Wait until" hint={sendByError ? <span className="text-blocked">{sendByError}</span> : "The latest time to wait for your rate. Up to 90 days."}>
-          <input
-            className={`field num ${sendByError ? "border-blocked" : ""}`}
-            type="datetime-local"
-            name="send-by"
-            value={sendBy}
-            min={toLocalInput(new Date(Date.now() + 5 * 60_000))}
-            max={toLocalInput(new Date(Date.now() + 90 * DAY))}
-            aria-invalid={sendByError !== null}
-            onChange={(e) => setSendBy(e.target.value)}
-          />
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            {SEND_BY_PRESETS.map((p) => {
-              const value = toLocalInput(new Date(Date.now() + p.ms));
-              return (
-                <button
-                  key={p.label}
-                  type="button"
-                  onClick={() => setSendBy(value)}
-                  className="rounded-md border border-line px-2 py-1 text-[12px] text-fg-2 transition-colors hover:border-line-hover hover:text-fg"
-                >
-                  {p.label}
-                </button>
-              );
-            })}
-          </div>
-        </Field>
-      </div>
-
-      <div className="grid grid-cols-2 gap-3 rounded-lg border border-line bg-elevated p-4 text-[13px]">
-        <div>
-          <p className="text-fg-3">Your rate</p>
-          <p className="num mt-0.5 text-fg">{targetRate ? `₱${formatRate(targetRate)}` : "—"}</p>
-        </div>
-        <div>
-          <p className="text-fg-3">After the fee</p>
-          <p className="num mt-0.5 text-fg">{effective ? `₱${formatRate(effective)}` : "—"}</p>
-        </div>
-        <div>
-          <p className="text-fg-3">Family gets about</p>
-          <p className="num mt-0.5 text-fg">{netPhp ? `₱${formatFixed(netPhp)}` : "—"}</p>
-        </div>
-        <div>
-          <p className="text-fg-3" title="min_effective_rate, enforced by the contract">Lowest rate allowed</p>
-          <p className="num mt-0.5 text-fg">{floor ? `₱${formatRate(floor)}` : "—"}</p>
-        </div>
-      </div>
-
-      <fieldset>
-        <legend className="label">Pour into jars (must total 100%)</legend>
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(96px,1fr))] gap-3">
-          {jars.map((jar) => (
-            <label key={jar.id} className="flex flex-col items-center rounded-lg border border-line bg-canvas/40 px-3 pt-3 pb-3">
-              <JarVessel fill={Math.min(100, Number(splits[jar.id]) || 0) / 100} tier={jar.tier} width={44} />
-              <span className="mt-2 mb-2 text-label text-fg-2">{jarLabel(jar.kind)}</span>
-              <div className="relative w-full">
-                <input
-                  className="field pr-7"
-                  inputMode="numeric"
-                  value={splits[jar.id] ?? "0"}
-                  onChange={(e) => setSplits((s) => ({ ...s, [jar.id]: e.target.value }))}
-                />
-                <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-xs text-fg-3">%</span>
-              </div>
-            </label>
-          ))}
-        </div>
-        <p className={`mt-2 text-label ${splitTotal === 100 ? "text-fg-3" : "text-blocked"}`}>
-          Total <span className="num">{splitTotal}%</span>
-          {splitTotal !== 100 && (splitTotal < 100 ? ` · ${100 - splitTotal}% still to pour` : ` · ${splitTotal - 100}% over`)}
-        </p>
-      </fieldset>
-
-      <fieldset>
-        <legend className="label">If your rate doesn't come in time</legend>
-        <div className="grid gap-2 sm:grid-cols-2">
-          {(
-            [
-              ["Refund", "Give my money back"],
-              ["SendAtCurrent", "Send anyway at that day's rate"],
-            ] as const
-          ).map(([value, label]) => (
-            <label key={value} className={`flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2.5 text-[13px] ${fallback === value ? "border-line-hover bg-elevated text-fg" : "border-line text-fg-2"}`}>
-              <input type="radio" name="fallback" checked={fallback === value} onChange={() => setFallback(value)} className="accent-brand-bright" />
-              {label}
-            </label>
-          ))}
-        </div>
-      </fieldset>
-
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <DemoKeyBadge />
-        <Button type="submit" variant="action" className="w-full sm:w-auto" busy={busy} disabled={!valid || !canSign}>
-          Lock money &amp; wait for my rate
-        </Button>
-      </div>
-    </form>
-  );
-}
-
-// ----- Orders table -----------------------------------------------------------
-
 function OrdersTable() {
   const { state, role, act, notify, refresh } = useApp();
   const now = useNow(1000);
@@ -515,7 +291,6 @@ function OrdersTable() {
 
 export function Overview() {
   const { fx, state, config, canSign } = useApp();
-  const [target, setTarget] = useState<bigint | null>(null);
 
   const relayRates = useMemo(() => (fx?.relays ?? []).filter((q) => !q.simulated).map((q) => BigInt(q.rate)), [fx]);
   const mid = median(relayRates) ?? (state?.lastAccepted ? BigInt(state.lastAccepted.rate) : null);
@@ -527,7 +302,7 @@ export function Overview() {
     <>
       <PageHeader
         title="Overview"
-        description="Send money home when the peso rate is good. Pick the rate you want; when it comes, the money drops into your family's jars by itself."
+        description="Today's peso rate, what's waiting to send, and every padala so far. To send money, open Family Jars."
         action={
           config?.contracts.vault && (
             <a href={explorer.contract(state?.vault.id ?? config.contracts.vault.id)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[13px] text-fg-2 hover:text-fg">
@@ -569,10 +344,26 @@ export function Overview() {
           title="Peso rate, last 24 hours"
           action={<span className="text-caption text-fg-3" title="Reflector Testnet has no PHP feed yet">2 signed price sources</span>}
         >
-          <RateChart target={target ?? lastTarget} />
+          <RateChart target={lastTarget} />
         </Card>
-        <Card title="Send money (padala)" className="order-1 xl:order-2">
-          <CreateOrderForm midRate={mid} onTarget={setTarget} />
+        <Card title="Send money home" className="order-1 xl:order-2">
+          <div className="space-y-4">
+            <p className="text-body text-fg-2">
+              A <em>padala</em> goes into your family's jars. Send it <strong className="text-fg">now</strong> at today's checked rate, or
+              <strong className="text-fg"> lock it</strong> and let RateJar wait for a better one.
+            </p>
+            <ul className="space-y-2 text-cell text-fg-2">
+              <li className="flex gap-2.5">
+                <Zap className="mt-0.5 size-4 shrink-0 text-brand-bright" aria-hidden /> Send now: in the jars in about a minute.
+              </li>
+              <li className="flex gap-2.5">
+                <Clock className="mt-0.5 size-4 shrink-0 text-brand-bright" aria-hidden /> Wait for a good rate: sends by itself when $1 reaches your target.
+              </li>
+            </ul>
+            <Button variant="action" className="w-full" onClick={() => navigate(`${ROUTES.jars}#send`)}>
+              Send money <ArrowRight className="size-4" aria-hidden />
+            </Button>
+          </div>
         </Card>
       </div>
 

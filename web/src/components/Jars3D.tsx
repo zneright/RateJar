@@ -30,15 +30,15 @@ interface SceneApi {
 }
 
 const SPACING = 1.38;
-const LIQUID_BASE = 0.04;
-const LIQUID_MAX = 0.8; // the straight wall of the jar
-const NECK_Y = 1.16;
+export const LIQUID_BASE = 0.04;
+export const LIQUID_MAX = 0.8; // the straight wall of the jar
+export const NECK_Y = 1.16;
 const CAMERA_Z = 7.4;
 const COIN_START_Y = 2.35;
 const LOOK_Y = 1.72; // aim above the jars so they sit low, under the rate overlay
 
 // Half-profile of the jar (radius, height), turned into a solid by LatheGeometry.
-const PROFILE: [number, number][] = [
+export const PROFILE: [number, number][] = [
   [0, 0],
   [0.4, 0],
   [0.47, 0.035],
@@ -50,7 +50,7 @@ const PROFILE: [number, number][] = [
   [0.3, NECK_Y],
 ];
 
-function token(name: string): string {
+export function token(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || "#888888";
 }
 

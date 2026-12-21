@@ -92,9 +92,9 @@ export function SimulatedBadge({ children = "Simulated" }: { children?: ReactNod
   );
 }
 
-export function Card({ title, action, children, className = "", padded = true }: { title?: ReactNode; action?: ReactNode; children: ReactNode; className?: string; padded?: boolean }) {
+export function Card({ id, title, action, children, className = "", padded = true }: { id?: string; title?: ReactNode; action?: ReactNode; children: ReactNode; className?: string; padded?: boolean }) {
   return (
-    <section className={`card ${className}`}>
+    <section id={id} className={`card ${className}`}>
       {(title || action) && (
         <header className="flex min-h-14 items-center justify-between gap-4 border-b border-line px-6 py-3">
           <h2 className="text-card-title text-fg">{title}</h2>

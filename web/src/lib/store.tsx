@@ -64,6 +64,16 @@ export interface Toast {
   demoSigner?: boolean;
 }
 
+/** The transaction in flight, drawn full-screen by <TxOverlay />. */
+export interface TxProgress {
+  method: string;
+  stage: "prepare" | "sign" | "send" | "done";
+  /** The signer is a passkey: the "sign" step waits on the device prompt. */
+  passkey: boolean;
+  args?: Record<string, unknown>;
+  result?: TxResult;
+}
+
 interface AppContextValue {
   mode: Mode;
   /** Opens the shared demo household (role switcher, Demo Testnet Keys). */
@@ -112,6 +122,9 @@ interface AppContextValue {
   act: (method: string, args: Record<string, unknown>, success: string, roleOverride?: Role) => Promise<TxResult | null>;
   judgeOpen: boolean;
   setJudgeOpen: (open: boolean) => void;
+  tx: TxProgress | null;
+  /** Shows (or, with null, closes) the transaction screen; "done" closes by itself. */
+  trackTx: (next: TxProgress | null) => void;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -173,6 +186,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setWalletState(next);
   }, []);
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const [tx, setTx] = useState<TxProgress | null>(null);
+  const txSeq = useRef(0);
+  const trackTx = useCallback((next: TxProgress | null) => {
+    const seq = ++txSeq.current;
+    setTx(next);
+    if (next?.stage === "done") {
+      // A claim plays its 3D moment a little longer; the screen can be tapped away sooner.
+      const hold = next.method === "claim_from_jar" ? 4_200 : 1_500;
+      window.setTimeout(() => {
+        if (txSeq.current === seq) setTx(null);
+      }, hold);
+    }
+  }, []);
   const [judgeOpen, setJudgeOpen] = useState(false);
   const toastId = useRef(0);
 
@@ -335,11 +361,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   /** Signs my auth entries in a request; returns the result once everyone has signed. */
   const signMine = useCallback(
-    async (request: SigningRequest): Promise<TxResult | "waiting"> => {
+    async (request: SigningRequest, onStage?: (stage: "sign" | "send") => void): Promise<TxResult | "waiting"> => {
       if (!account || !config) throw new Error("Sign in first");
       let result: TxResult | undefined;
       for (const entry of request.entries.filter((e) => e.address === account.address && !e.signed)) {
+        onStage?.("sign");
         const signed = await signEntry(account, entry.xdr, request.validUntil, config.networkPassphrase);
+        onStage?.("send");
         const outcome = await api.txSign(request.id, signed);
         result = outcome.result;
       }
@@ -360,50 +388,62 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const act = useCallback(
     async (method: string, args: Record<string, unknown>, success: string, roleOverride?: Role) => {
+      const base = { method, args, passkey: mode === "household" && account?.kind === "passkey" };
+      trackTx({ ...base, stage: "prepare" });
       try {
         if (mode === "household") {
           if (!vaultId) throw new Error("Set up or join a household first");
           const prepared = await api.txPrepare(vaultId, method, args);
-          const result = "submitted" in prepared ? prepared : await signMine(prepared);
+          const result = "submitted" in prepared ? prepared : await signMine(prepared, (stage) => trackTx({ ...base, stage }));
           if (result === "waiting") {
+            trackTx(null);
             notify({ tone: "pending", title: "Signed. Waiting for the other co-signer", detail: "They'll see it under Requests." });
             return null;
           }
+          trackTx({ ...base, stage: "done", result });
           notify({ tone: "verified", title: success, href: result.url, detail: result.hash });
           await Promise.all([refresh(true), reloadMe()]);
           // Testnet RPC nodes can trail the ledger the tx landed in by a moment; read once more.
           window.setTimeout(() => void refresh(true), 4_000);
           return result;
         }
+        trackTx({ ...base, stage: "send" });
         const result = await api.demoAct(ROLE_TO_DEMO[roleOverride ?? role], method, args);
+        trackTx({ ...base, stage: "done", result });
         notify({ tone: "verified", title: success, href: result.url, detail: result.hash, demoSigner: true });
         await refresh(true);
         return result;
       } catch (error) {
+        trackTx(null);
         notify({ tone: "blocked", title: "Transaction rejected", detail: errorText(error) });
         return null;
       }
     },
-    [mode, vaultId, signMine, notify, refresh, reloadMe, role],
+    [mode, vaultId, signMine, notify, refresh, reloadMe, role, account?.kind, trackTx],
   );
 
   const cosign = useCallback(
     async (request: SigningRequest) => {
+      const base = { method: request.method, passkey: account?.kind === "passkey" };
+      trackTx({ ...base, stage: "sign" });
       try {
-        const result = await signMine(request);
+        const result = await signMine(request, (stage) => trackTx({ ...base, stage }));
         if (result === "waiting") {
+          trackTx(null);
           notify({ tone: "pending", title: "Signed. Still waiting for another signature" });
           return null;
         }
+        trackTx({ ...base, stage: "done", result });
         notify({ tone: "verified", title: "Approved by both co-signers", href: result.url, detail: result.hash });
         await refresh(true);
         return result;
       } catch (error) {
+        trackTx(null);
         notify({ tone: "blocked", title: "Transaction rejected", detail: errorText(error) });
         return null;
       }
     },
-    [signMine, notify, refresh],
+    [signMine, notify, refresh, account?.kind, trackTx],
   );
 
   const value = useMemo(
@@ -442,6 +482,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       act,
       judgeOpen,
       setJudgeOpen,
+      tx,
+      trackTx,
     }),
     [
       mode,
@@ -476,6 +518,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       dismiss,
       act,
       judgeOpen,
+      tx,
+      trackTx,
     ],
   );
 
