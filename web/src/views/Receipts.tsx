@@ -247,7 +247,7 @@ function ReceiptRow({ receipt, revisionOf, onPreview, onRevise, onShred, version
 // ----- Page ------------------------------------------------------------------------
 
 export function Receipts() {
-  const { role, notify } = useApp();
+  const { role, notify, state, memberView } = useApp();
   const [receipts, setReceipts] = useState<ReceiptMeta[] | null>(null);
   const [filter, setFilter] = useState<Category | "ALL">("ALL");
   const [uploadOpen, setUploadOpen] = useState<{ replaces?: ReceiptMeta } | null>(null);
@@ -277,7 +277,9 @@ export function Receipts() {
   }, [load, notify]);
 
   const byHash = useMemo(() => new Map((receipts ?? []).map((r) => [r.hash, r])), [receipts]);
-  const shown = (receipts ?? []).filter((r) => filter === "ALL" || r.category === filter);
+  // A family member sees receipts for their own jars only, like the jars themselves.
+  const visibleJars = useMemo(() => new Set((state?.jars ?? []).map((j) => j.id)), [state]);
+  const shown = (receipts ?? []).filter((r) => (filter === "ALL" || r.category === filter) && (!memberView || visibleJars.has(r.jar_id)));
 
   const shred = async () => {
     if (!shredding) return;

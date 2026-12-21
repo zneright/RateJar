@@ -107,6 +107,8 @@ interface AppContextValue {
   /** Signs and submits a request someone else started (2-of-2 approvals). */
   cosign: (request: SigningRequest) => Promise<TxResult | null>;
   role: Role;
+  /** A family member in a real household: they see only the jars that pay out to them. */
+  memberView: boolean;
   setRole: (role: Role) => void;
   /** True when actions can be signed: own household, or demo with demo keys on. */
   canSign: boolean;
@@ -141,13 +143,20 @@ export function familyJarIds(state: VaultState, family: Household): Set<number> 
   );
 }
 
-function scopeToFamily(state: VaultState, family: Household): VaultState {
-  const ids = familyJarIds(state, family);
+/**
+ * What one person may see of a vault. The OFW sender and co-signers see the whole
+ * family. A family member (`mine` set) sees only the jars that pay out to them,
+ * and the padala and requests that touch those jars: not what the others get.
+ */
+function scopeToFamily(state: VaultState, family: Household, mine?: Set<string>): VaultState {
+  const familyIds = familyJarIds(state, family);
+  const jars = state.jars.filter((j) => familyIds.has(j.id) && (!mine || mine.has(j.recipient)));
+  const ids = new Set(jars.map((j) => j.id));
   return {
     ...state,
-    jars: state.jars.filter((j) => ids.has(j.id)),
+    jars,
     orders: state.orders.filter((o) => o.splits.some((s) => ids.has(s.jarId))),
-    overrides: state.overrides.filter((o) => ids.has(o.sourceJarId) || ids.has(o.targetJarId)),
+    overrides: state.overrides.filter((o) => ids.has(o.sourceJarId) || ids.has(o.targetJarId) || (mine?.has(o.requester) ?? false)),
   };
 }
 
@@ -281,7 +290,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   // In a real household, show only the chosen family's jars, and the orders
   // and requests that touch them. The demo vault is one family.
-  const scoped = useMemo(() => (mode === "household" && household && state ? scopeToFamily(state, household) : state), [mode, household, state]);
+  const memberView = mode === "household" && household?.role === "family";
+  const mine = useMemo(
+    () => (memberView ? new Set([account?.address, wallet?.contractId].filter((a): a is string => Boolean(a))) : undefined),
+    [memberView, account?.address, wallet?.contractId],
+  );
+  const scoped = useMemo(() => (mode === "household" && household && state ? scopeToFamily(state, household, mine) : state), [mode, household, state, mine]);
 
   const signIn = useCallback(async (next: SavedAccount) => {
     const challenge = await api.authChallenge(next.address);
@@ -476,6 +490,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setRole,
       config,
       state: scoped,
+      memberView,
       stateError,
       fx,
       refresh,
@@ -514,6 +529,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       config,
       state,
       scoped,
+      memberView,
       stateError,
       fx,
       refresh,

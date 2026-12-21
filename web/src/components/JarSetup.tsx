@@ -1,24 +1,18 @@
 // Jar setup: tap the jars this family needs, then create them. Each jar type
-// comes with its protection level (trust tier); how much goes into each jar is
-// chosen on every send, so there is nothing else to fill in here.
+// still carries its protection tier on-chain (the Emergency fast lane needs it),
+// but the screen speaks only of what a jar is for and who it goes to; how much
+// goes into each jar is chosen on every send.
 
 import { Check } from "lucide-react";
 import { useState } from "react";
 import { jarLabel, jarMoney } from "../lib/jars";
-import { fastLaneUnits, JAR_PRESETS, normalizeSplits, saveDefaultSplit, type JarKind, type TrustTier } from "../lib/jarPlanner";
+import { fastLaneUnits, JAR_PRESETS, normalizeSplits, saveDefaultSplit, type JarKind } from "../lib/jarPlanner";
 import { useApp } from "../lib/store";
 import { api, errorText } from "../lib/api";
 import { JarGlyph } from "./JarVessel";
 import { Button, DemoKeyBadge } from "./ui";
 
 const MAX_JARS = 8;
-
-/** What each protection level means, in one short line. */
-const TIER_LINE: Record<TrustTier, string> = {
-  Everyday: "Family can use it",
-  Locked: "Only you can release it",
-  Emergency: "Fast with 2 co-signers",
-};
 
 export function JarSetup({ onDone }: { onDone?: () => void }) {
   const { act, notify, canSign, vaultJarCount, mode, household, households, reloadMe, state } = useApp();
@@ -120,7 +114,6 @@ export function JarSetup({ onDone }: { onDone?: () => void }) {
               <JarGlyph size={22} tier={p.tier} />
               <span className="mt-2 text-cell font-medium text-fg">{jarLabel(p.kind)}</span>
               <span className="text-caption text-fg-3">{made ? "Already made" : p.blurb}</span>
-              <span className="mt-2 text-[11px] font-medium text-fg-2">{TIER_LINE[p.tier]}</span>
             </button>
           );
         })}
@@ -133,7 +126,7 @@ export function JarSetup({ onDone }: { onDone?: () => void }) {
         </Button>
       </div>
       <p className="text-caption text-fg-3">
-        Each jar is permanent and gets its own address. You'll choose how much goes into each jar every time you send.
+        Each jar starts out going to you; pick who it goes to on its card. You choose how much goes into each jar every time you send.
       </p>
     </div>
   );

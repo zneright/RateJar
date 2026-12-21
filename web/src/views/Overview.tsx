@@ -19,7 +19,7 @@ import {
   parseAmount,
   RATE_SCALE,
 } from "../lib/format";
-import { jarLabel } from "../lib/jars";
+import { jarLabel, jarMoney } from "../lib/jars";
 import { JarVessel } from "../components/JarVessel";
 import { AddMoneyButton } from "../components/AddMoney";
 import { loadDefaultSplit, normalizeSplits } from "../lib/jarPlanner";
@@ -165,8 +165,24 @@ function HowItWorks() {
 
 // ----- Create order -----------------------------------------------------------
 
+/**
+ * The part of an order's split that lands in the jars this person can see:
+ * all of it for the sender, only their own jars for a family member.
+ */
+function visibleBps(order: Order, jarIds: Set<number>): number {
+  return order.splits.filter((s) => jarIds.has(s.jarId)).reduce((sum, s) => sum + s.bps, 0);
+}
+
 function OrdersTable() {
-  const { state, role, act, notify, refresh } = useApp();
+  const { state, role, act, notify, refresh, memberView } = useApp();
+  const myJars = new Set((state?.jars ?? []).map((j) => j.id));
+  const money = jarMoney(state);
+  /** What landed in the jars this person sees, formatted: pesos, or USDC on a pre-peso vault. */
+  const got = (order: Order): string | null => {
+    if (order.status !== "Settled") return null;
+    const total = BigInt(order.pesoAmount ?? order.amount);
+    return money.format(memberView ? (total * BigInt(visibleBps(order, myJars))) / 10_000n : total);
+  };
   const now = useNow(1000);
   const [busy, setBusy] = useState<string | null>(null);
   const orders = state?.orders;
@@ -233,12 +249,21 @@ function OrdersTable() {
           <li key={order.id} className="space-y-3 px-5 py-4">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <p className="num text-card-title">
-                  {formatUsd(order.amount)}
-                  {order.status === "Settled" && order.pesoAmount && <span className="text-fg-2"> → ₱{formatFixed(order.pesoAmount)}</span>}
-                </p>
+                {memberView ? (
+                  <p className="num text-card-title">{got(order) ?? "On its way"}</p>
+                ) : (
+                  <p className="num text-card-title">
+                    {formatUsd(order.amount)}
+                    {order.status === "Settled" && order.pesoAmount && <span className="text-fg-2"> → ₱{formatFixed(order.pesoAmount)}</span>}
+                  </p>
+                )}
                 <p className="text-cell text-fg-3">
-                  <span className="num">{formatDay(order.createdTs)}</span> · target <span className="num text-fg-2">₱{formatRate(order.targetRate)}</span>
+                  <span className="num">{formatDay(order.createdTs)}</span>
+                  {!memberView && (
+                    <>
+                      {" "}· target <span className="num text-fg-2">₱{formatRate(order.targetRate)}</span>
+                    </>
+                  )}
                 </p>
               </div>
               <Pill tone={STATUS_TONE[order.status]} dot>{STATUS_TEXT[order.status]}</Pill>
@@ -247,7 +272,7 @@ function OrdersTable() {
               {order.status === "Settled" ? (
                 <>
                   Locked at <span className="num">₱{formatRate(order.effectiveRate)}</span> per $1 after the fee
-                  {order.pesoAmount && <>, in your family's jars</>}
+                  {order.pesoAmount && <>, {memberView ? "in your jars" : "in your family's jars"}</>}
                 </>
               ) : (
                 timeLeft(order)
@@ -263,7 +288,10 @@ function OrdersTable() {
         <table className="w-full min-w-[760px] text-left text-cell">
           <thead className="text-label text-fg-3">
             <tr className="border-b border-line">
-              {["Date", "You sent", "Target", "Status", "When", "Locked rate / family got", "Receipt", ""].map((h) => (
+              {(memberView
+                ? ["Date", "Status", "When", "Locked rate / you got", ""]
+                : ["Date", "You sent", "Target", "Status", "When", "Locked rate / family got", "Receipt", ""]
+              ).map((h) => (
                 <th key={h} className="px-4 py-3 font-medium whitespace-nowrap first:pl-6 last:pr-6">{h}</th>
               ))}
             </tr>
@@ -272,23 +300,23 @@ function OrdersTable() {
             {orders.map((order) => (
               <tr key={order.id} className="border-b border-line transition-colors last:border-0 hover:bg-elevated/50">
                 <td className="num px-4 py-3.5 pl-6 whitespace-nowrap text-fg-2" title={`Order #${order.id}`}>{formatDay(order.createdTs)}</td>
-                <td className="num px-4 py-3.5 whitespace-nowrap">{formatUsd(order.amount)}</td>
-                <td className="num px-4 py-3.5 whitespace-nowrap">₱{formatRate(order.targetRate, 2)}</td>
+                {!memberView && <td className="num px-4 py-3.5 whitespace-nowrap">{formatUsd(order.amount)}</td>}
+                {!memberView && <td className="num px-4 py-3.5 whitespace-nowrap">₱{formatRate(order.targetRate, 2)}</td>}
                 <td className="px-4 py-3.5 whitespace-nowrap"><Pill tone={STATUS_TONE[order.status]} dot>{STATUS_TEXT[order.status]}</Pill></td>
                 <td className="px-4 py-3.5 whitespace-nowrap text-fg-2">{timeLeft(order)}</td>
                 <td className="num px-4 py-3.5 whitespace-nowrap">
                   {order.status === "Settled" ? (
                     <span title={`Market ₱${formatRate(order.settledRate, 2)}, after the partner fee ₱${formatRate(order.effectiveRate, 2)}`}>
                       ₱{formatRate(order.effectiveRate, 2)}
-                      {order.pesoAmount && <span className="text-fg"> · ₱{formatFixed(order.pesoAmount)}</span>}
+                      {(memberView || order.pesoAmount) && <span className="text-fg"> · {got(order)}</span>}
                     </span>
                   ) : (
                     <span className="text-fg-3">—</span>
                   )}
                 </td>
-                <td className="px-4 py-3.5 whitespace-nowrap">
+                {!memberView && <td className="px-4 py-3.5 whitespace-nowrap">
                   {order.attestationHash ? <span className="mono text-fg-3" title={`Travel-Rule attestation SHA-256: ${order.attestationHash}`}>{order.attestationHash.slice(0, 10)}…</span> : "—"}
-                </td>
+                </td>}
                 <td className="px-4 py-3.5 pr-6">{actions(order)}</td>
               </tr>
             ))}
@@ -302,12 +330,18 @@ function OrdersTable() {
 // ----- Page ------------------------------------------------------------------------
 
 export function Overview() {
-  const { fx, state, config, canSign } = useApp();
+  const { fx, state, config, canSign, memberView } = useApp();
 
   const relayRates = useMemo(() => (fx?.relays ?? []).filter((q) => !q.simulated).map((q) => BigInt(q.rate)), [fx]);
   const mid = median(relayRates) ?? (state?.lastAccepted ? BigInt(state.lastAccepted.rate) : null);
   const pending = state?.orders.filter((o) => o.status === "Pending") ?? [];
-  const netPhp = mid ? pending.reduce((sum, o) => sum + convertToPhp(BigInt(o.amount), applySpread(mid, o.partnerSpreadBps)), 0n) : null;
+  const myJars = new Set((state?.jars ?? []).map((j) => j.id));
+  const netPhp = mid
+    ? pending.reduce((sum, o) => {
+        const whole = convertToPhp(BigInt(o.amount), applySpread(mid, o.partnerSpreadBps));
+        return sum + (memberView ? (whole * BigInt(visibleBps(o, myJars))) / 10_000n : whole);
+      }, 0n)
+    : null;
   const lastTarget = pending[0] ? BigInt(pending[0].targetRate) : null;
 
   return (
@@ -340,11 +374,27 @@ export function Overview() {
             )
           }
         />
-        <Stat label="Waiting to send" loading={!state} value={pending.length} sub={pending.length ? `${formatUsd(pending.reduce((s, o) => s + BigInt(o.amount), 0n))} locked until the rate comes` : "Nothing waiting"} />
-        <Stat label="Family would get" loading={!state || !fx} value={netPhp !== null ? `₱${formatFixed(netPhp)}` : "—"} sub="If everything waiting sent at today's rate, after fees" />
+        <Stat
+          label={memberView ? "On its way to you" : "Waiting to send"}
+          loading={!state}
+          value={pending.length}
+          sub={
+            !pending.length
+              ? "Nothing waiting"
+              : memberView
+                ? `padala waiting for the sender's rate`
+                : `${formatUsd(pending.reduce((s, o) => s + BigInt(o.amount), 0n))} locked until the rate comes`
+          }
+        />
+        <Stat
+          label={memberView ? "You would get" : "Family would get"}
+          loading={!state || !fx}
+          value={netPhp !== null ? `₱${formatFixed(netPhp)}` : "—"}
+          sub={memberView ? "Into your jars, if it sent at today's rate" : "If everything waiting sent at today's rate, after fees"}
+        />
       </div>
 
-      <div className="mt-5 grid gap-5 xl:grid-cols-[1.35fr_1fr]">
+      <div className={`mt-5 grid gap-5 ${memberView ? "" : "xl:grid-cols-[1.35fr_1fr]"}`}>
         <Card
           className="order-2 xl:order-1"
           title="Peso rate, last 24 hours"
@@ -352,7 +402,7 @@ export function Overview() {
         >
           <RateChart target={lastTarget} />
         </Card>
-        <Card title="Send money home" className="order-1 xl:order-2">
+        {!memberView && <Card title="Send money home" className="order-1 xl:order-2">
           <div className="space-y-4">
             <p className="text-body text-fg-2">
               A <em>padala</em> goes into your family's jars. Send it <strong className="text-fg">now</strong> at today's checked rate, or
@@ -370,7 +420,7 @@ export function Overview() {
               Send money <ArrowRight className="size-4" aria-hidden />
             </Button>
           </div>
-        </Card>
+        </Card>}
       </div>
 
       <Card title="Your padala history" className="mt-5" padded={false} action={state && <span className="text-label text-fg-3"><span className="num">{state.orders.length}</span> total</span>}>

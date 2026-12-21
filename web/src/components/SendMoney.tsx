@@ -52,7 +52,7 @@ function toLocalInput(d: Date): string {
 }
 
 export function SendMoneyForm({ onTarget }: { onTarget?: (rate: bigint | null) => void }) {
-  const { state, act, role, notify, canSign, mode, balance, household, refresh, trackTx, account } = useApp();
+  const { state, act, role, notify, canSign, mode, balance, household, refresh, trackTx, account, nameOf } = useApp();
   const midRate = useMidRate();
   const [when, setWhen] = useState<"now" | "rate">("now");
   const [editFee, setEditFee] = useState(false);
@@ -279,6 +279,9 @@ export function SendMoneyForm({ onTarget }: { onTarget?: (rate: bigint | null) =
             <label key={jar.id} className="flex flex-col items-center rounded-lg border border-line bg-canvas/40 px-3 pt-3 pb-3">
               <JarVessel fill={Math.min(100, Number(splits[jar.id]) || 0) / 100} tier={jar.tier} width={44} />
               <span className="mt-2 text-label text-fg-2">{jarLabel(jar.kind)}</span>
+              <span className="text-caption text-fg-3">
+                to {jar.recipient === account?.address ? "you" : nameOf(jar.recipient) ?? `${jar.recipient.slice(0, 4)}…${jar.recipient.slice(-4)}`}
+              </span>
               <span className="num mb-2 text-caption text-fg-3">
                 {netPhp && Number(splits[jar.id]) > 0 ? `≈ ₱${formatFixed((netPhp * BigInt(Math.round(Number(splits[jar.id]) * 100))) / 10_000n)}` : " "}
               </span>

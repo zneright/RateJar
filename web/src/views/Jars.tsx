@@ -7,11 +7,11 @@ import { JarVessel } from "../components/JarVessel";
 import { HouseholdPanel } from "../components/HouseholdPanel";
 import { PqLockCard } from "../components/PqLockCard";
 import { PageHeader } from "../components/Shell";
-import { Address, Button, Card, DemoKeyBadge, EmptyState, Field, Modal, Pill, Skeleton } from "../components/ui";
+import { Address, Button, Card, DemoKeyBadge, EmptyState, Field, Modal, Skeleton } from "../components/ui";
 import { api, errorText, type Category, type Jar } from "../lib/api";
 import { createLinkKey } from "../lib/crypto";
 import { formatTime, parseAmount } from "../lib/format";
-import { CATEGORIES, CATEGORY_LABEL, defaultCategory, jarLabel, jarMoney, TIER_HELP, TIER_TONE } from "../lib/jars";
+import { CATEGORIES, CATEGORY_LABEL, defaultCategory, jarLabel, jarMoney } from "../lib/jars";
 import { useApp } from "../lib/store";
 import { fundAccount } from "../lib/fund";
 import { addTrustline } from "../lib/account";
@@ -88,7 +88,7 @@ function MerchantQrModal({ jar, onClose }: { jar: Jar; onClose: () => void }) {
 // ----- Jar card --------------------------------------------------------------
 
 function JarCard({ jar, share, level }: { jar: Jar; share: number; level: number }) {
-  const { role, act, wallet, state, config, notify, refresh, mode, account, members, nameOf, pesoBalance, reloadMe, trackTx } = useApp();
+  const { role, act, wallet, state, config, notify, refresh, mode, account, members, nameOf, pesoBalance, reloadMe, trackTx, memberView } = useApp();
   const money = jarMoney(state);
   const [amount, setAmount] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
@@ -141,13 +141,19 @@ function JarCard({ jar, share, level }: { jar: Jar; share: number; level: number
           <div className="flex items-start justify-between gap-3">
             <div>
               <h2 className="text-card-title">{jarLabel(jar.kind)}</h2>
-              <p className="text-caption text-fg-3">
-                <span className="num">{Math.round(share * 100)}%</span> of your family's money
+              <p className="text-caption text-fg-2">
+                Goes to{" "}
+                <span className="font-medium text-fg">
+                  {iAmRecipient ? "you" : recipientName ?? `${jar.recipient.slice(0, 4)}…${jar.recipient.slice(-4)}`}
+                </span>
+                {passkeyRecipient && " (your passkey)"}
               </p>
+              {!memberView && (
+                <p className="text-caption text-fg-3">
+                  <span className="num">{Math.round(share * 100)}%</span> of your family's money
+                </p>
+              )}
             </div>
-            <Pill tone={TIER_TONE[jar.tier]}>
-              <span title={TIER_HELP[jar.tier]}>{jar.tier}</span>
-            </Pill>
           </div>
           <p className="num mt-3 text-kpi">
             {money.format(jar.balance)}
@@ -155,19 +161,7 @@ function JarCard({ jar, share, level }: { jar: Jar; share: number; level: number
         </div>
       </header>
 
-      <div className="flex-1 space-y-5 p-6">
-
-        <div className="flex items-center justify-between gap-3 text-[13px]">
-          <span className="shrink-0 text-fg-3">Pays out to</span>
-          <span className="flex items-center gap-2">
-            {passkeyRecipient && <Pill tone="verified">Your passkey</Pill>}
-            {recipientName ? (
-              <span className="font-medium text-fg">{recipientName}</span>
-            ) : (
-              <Address value={jar.recipient} head={4} tail={4} />
-            )}
-          </span>
-        </div>
+      <div className="flex-1 space-y-5 p-6 empty:hidden">
 
         {isEmergency && cap > 0n && (
           <div>
@@ -315,18 +309,20 @@ function shareOf(jar: Jar, jars: Jar[]): number {
 
 /** All jars standing on one shelf: the household budget at a glance. */
 function JarShelf({ jars }: { jars: Jar[] }) {
-  const { state } = useApp();
+  const { state, memberView } = useApp();
   const money = jarMoney(state);
   const total = jars.reduce((sum, j) => sum + BigInt(j.balance), 0n);
   return (
     <section className="card overflow-hidden" aria-label="Jar shelf">
       <header className="flex items-baseline justify-between gap-4 px-6 pt-5">
         <div>
-          <h2 className="text-card-title">The jar shelf</h2>
-          <p className="text-caption text-fg-3">Jars fill in proportion to each other; the fullest sets the scale.</p>
+          <h2 className="text-card-title">{memberView ? "Your jars" : "The jar shelf"}</h2>
+          <p className="text-caption text-fg-3">
+            {memberView ? "Only the jars that pay out to you. Other family members' jars are private to them." : "Jars fill in proportion to each other; the fullest sets the scale."}
+          </p>
         </div>
         <p className="text-right">
-          <span className="text-label text-fg-3">In jars </span>
+          <span className="text-label text-fg-3">{memberView ? "Yours " : "In jars "}</span>
           <span className="num text-card-title">{money.format(total)}</span>
         </p>
       </header>
@@ -348,7 +344,6 @@ function JarShelf({ jars }: { jars: Jar[] }) {
               <span className="h-2 w-full border-t border-line-hover bg-elevated" />
               <span className="mt-3 text-label text-fg group-hover:underline">{jarLabel(jar.kind)}</span>
               <span className="num text-cell text-fg-2">{money.format(jar.balance)}</span>
-              <span className={`text-caption ${jar.tier === "Locked" ? "text-blocked" : jar.tier === "Emergency" ? "text-pending" : "text-fg-3"}`}>{jar.tier}</span>
             </a>
           );
         })}
@@ -358,7 +353,7 @@ function JarShelf({ jars }: { jars: Jar[] }) {
 }
 
 export function Jars() {
-  const { state, role, mode } = useApp();
+  const { state, role, mode, memberView } = useApp();
   const jars = state?.jars;
   const [adding, setAdding] = useState(false);
   const isOfw = role === "ofw";
@@ -371,7 +366,11 @@ export function Jars() {
     <>
       <PageHeader
         title="Family Jars"
-        description="Each jar holds money for one need, like groceries or school. Send money into them here; the person a jar pays out to claims from it."
+        description={
+          memberView
+            ? "The jars the OFW sender fills for you. Claim from them when you need the money."
+            : "Each jar holds money for one need and goes to one person. Send money into them here; that person claims from it. Family members only see their own jars."
+        }
         action={
           isOfw && jars && jars.length > 0 && jars.length < 8 ? (
             <Button variant="secondary" size="sm" onClick={() => setAdding(true)}>
@@ -389,8 +388,12 @@ export function Jars() {
           </Card>
         ) : (
           <div className="card">
-            <EmptyState icon={<PiggyBank className="size-4" />} title="No jars yet">
-              {mode === "household" ? "The OFW sender sets up the family's jars. They'll show up here." : "The OFW sender sets up the family's jars. Switch to OFW Sender to create them."}
+            <EmptyState icon={<PiggyBank className="size-4" />} title={memberView ? "No jars for you yet" : "No jars yet"}>
+              {memberView
+                ? "When the OFW sender makes a jar that pays out to you, it shows up here."
+                : mode === "household"
+                  ? "The OFW sender sets up the family's jars. They'll show up here."
+                  : "The OFW sender sets up the family's jars. Switch to OFW Sender to create them."}
             </EmptyState>
           </div>
         )
