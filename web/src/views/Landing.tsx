@@ -7,7 +7,7 @@
 // on the page stays quiet so that moment carries it.
 
 import { ArrowRight, Check, FlaskConical } from "lucide-react";
-import { useMemo, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { BrandLockup } from "../components/BrandMark";
 import { JarVessel } from "../components/JarVessel";
 import { Button, Pill } from "../components/ui";
@@ -15,6 +15,9 @@ import { Link, navigate, ROUTES } from "../lib/router";
 import { useApp } from "../lib/store";
 import { ThemeToggle } from "../lib/theme";
 import { LoginButton } from "./Welcome";
+
+// three.js loads in its own chunk, only on this page.
+const Jars3D = lazy(() => import("../components/Jars3D"));
 
 const RATE_SCALE = 1e7; // the oracle's 7-decimal fixed point
 const EXAMPLE_RATE = 58; // shown, and labelled, only while the live rate loads
@@ -94,6 +97,20 @@ function RatePlanner() {
   const gain = atTarget - atToday;
   const reached = today >= target;
   const biggest = Math.max(...JARS.map((j) => j.share));
+  const sent = reached ? atToday : atTarget;
+  // Bigger padala, fuller jars: levels follow the split and grow with the amount.
+  const volume = dollars > 0 ? Math.min(1, 0.3 + dollars / 900) : 0;
+  const jars3d = useMemo(
+    () => JARS.map((j) => ({ label: j.label, tier: j.tier, fill: (j.share / biggest) * 0.9 * volume })),
+    [biggest, volume],
+  );
+  const flatJars = (
+    <div className="flex h-[250px] items-end justify-around px-6 pt-20 pb-3 sm:h-[270px]">
+      {jars3d.map((j) => (
+        <JarVessel key={j.label} fill={j.fill} tier={j.tier} width={56} />
+      ))}
+    </div>
+  );
 
   const rail = useMemo(() => {
     const lo = today - 1.5;
@@ -104,18 +121,32 @@ function RatePlanner() {
 
   return (
     <div className="card overflow-hidden shadow-float">
-      <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4 sm:px-6">
-        <div>
-          <p className="text-label text-fg-2">Today, $1 gets</p>
-          <p className="num mt-1 text-[30px] leading-9 font-medium text-fg">₱{peso.format(today)}</p>
+      <div className="relative border-b border-line">
+        <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-4 px-5 pt-4 sm:px-6">
+          <div>
+            <p className="text-label text-fg-2">Today, $1 gets</p>
+            <p className="num mt-1 text-[30px] leading-9 font-medium text-fg">₱{peso.format(today)}</p>
+          </div>
+          {live ? (
+            <Pill tone="verified" dot>
+              Live rate
+            </Pill>
+          ) : (
+            <Pill tone="neutral">Example rate</Pill>
+          )}
         </div>
-        {live ? (
-          <Pill tone="verified" dot>
-            Live rate
-          </Pill>
-        ) : (
-          <Pill tone="neutral">Example rate</Pill>
-        )}
+        <Suspense fallback={flatJars}>
+          <Jars3D jars={jars3d} pouring={dollars > 0} fallback={flatJars} className="h-[250px] sm:h-[270px]" />
+        </Suspense>
+        <div className="grid grid-cols-4 gap-2 px-3 pb-4 sm:px-5">
+          {JARS.map((jar) => (
+            <div key={jar.label} className="flex min-w-0 flex-col items-center">
+              <span className="text-caption font-medium text-fg-2">{jar.label}</span>
+              <span className="num truncate text-cell font-medium text-fg">₱{pesoRound.format((sent * jar.share) / 100)}</span>
+              <span className="num text-caption text-fg-3">{jar.share}%</span>
+            </div>
+          ))}
+        </div>
       </div>
 
       <div className="space-y-5 px-5 py-5 sm:px-6">
@@ -183,18 +214,6 @@ function RatePlanner() {
           </p>
         </div>
 
-        <div className="grid grid-cols-4 gap-2 sm:gap-3">
-          {JARS.map((jar) => {
-            const php = ((reached ? atToday : atTarget) * jar.share) / 100;
-            return (
-              <div key={jar.label} className="flex min-w-0 flex-col items-center gap-1.5">
-                <JarVessel fill={dollars > 0 ? (jar.share / biggest) * 0.85 : 0} tier={jar.tier} width={52} label={`${jar.label}: ${jar.share}%`} />
-                <span className="text-caption font-medium text-fg-2">{jar.label}</span>
-                <span className="num truncate text-caption text-fg-3">₱{pesoRound.format(php)}</span>
-              </div>
-            );
-          })}
-        </div>
       </div>
       {!live && <p className="border-t border-line px-6 py-2.5 text-caption text-fg-3">Loading the live rate. Showing ₱{EXAMPLE_RATE} as an example.</p>}
     </div>
@@ -267,7 +286,7 @@ function HowItWorks() {
         <h2 className="max-w-[30rem] text-headline text-fg">Three steps, and the waiting is RateJar's job.</h2>
         <ol className="mt-12 grid gap-10 md:grid-cols-3 md:gap-8">
           {STEPS.map((step, i) => (
-            <li key={step.title} className="relative">
+            <li key={step.title} className="relative" data-reveal style={{ "--reveal-delay": `${i * 120}ms` } as CSSProperties}>
               <div className="flex items-center gap-3">
                 <span className="num flex size-8 shrink-0 items-center justify-center rounded-full border border-line-hover text-cell font-medium text-fg">{i + 1}</span>
                 {i < STEPS.length - 1 && <span aria-hidden className="hidden h-px flex-1 bg-line md:block" />}
@@ -329,7 +348,7 @@ function Safety() {
         </div>
         <dl className="divide-y divide-line border-y border-line">
           {GUARANTEES.map((g) => (
-            <div key={g.title} className="grid gap-2 py-6 sm:grid-cols-[1fr_1.1fr] sm:gap-8">
+            <div key={g.title} data-reveal className="grid gap-2 py-6 sm:grid-cols-[1fr_1.1fr] sm:gap-8">
               <dt className="text-[16px] leading-6 font-semibold text-fg">{g.title}</dt>
               <dd>
                 <p className="text-body text-fg-2">{g.text}</p>
@@ -359,15 +378,15 @@ function Families() {
       <div className="mx-auto max-w-[1180px] px-4 py-24 sm:px-6">
         <h2 className="max-w-[34rem] text-headline text-fg">One vault per family. Everyone signs in as themselves.</h2>
         <div className="mt-12 grid gap-8 md:grid-cols-3">
-          {ROLES.map((r) => (
-            <div key={r.role} className="border-l-2 border-brand-bright pl-5">
+          {ROLES.map((r, i) => (
+            <div key={r.role} data-reveal style={{ "--reveal-delay": `${i * 120}ms` } as CSSProperties} className="border-l-2 border-brand-bright pl-5">
               <h3 className="text-[16px] leading-6 font-semibold text-fg">{r.role}</h3>
               <p className="mt-2 text-body text-fg-2">{r.text}</p>
             </div>
           ))}
         </div>
 
-        <div className="mt-20 flex flex-col items-start justify-between gap-6 rounded-[var(--radius-card)] bg-brand px-6 py-8 sm:flex-row sm:items-center sm:px-10">
+        <div data-reveal className="mt-20 flex flex-col items-start justify-between gap-6 rounded-[var(--radius-card)] bg-brand px-6 py-8 sm:flex-row sm:items-center sm:px-10">
           <div>
             <p className="text-[22px] leading-7 font-semibold tracking-[-0.02em] text-[#F3F6F4]">See every claim proven on Testnet.</p>
             <p className="mt-1.5 max-w-[34rem] text-body text-[#BFD3CB]">
@@ -412,7 +431,27 @@ function Footer() {
   );
 }
 
+/** Sections tilt up into place (a short 3D reveal) the first time they scroll into view. */
+function useReveal() {
+  useEffect(() => {
+    const items = document.querySelectorAll<HTMLElement>("[data-reveal]");
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          (entry.target as HTMLElement).dataset.shown = "true";
+          observer.unobserve(entry.target);
+        }
+      },
+      { rootMargin: "0px 0px -10% 0px" },
+    );
+    items.forEach((el) => observer.observe(el));
+    return () => observer.disconnect();
+  }, []);
+}
+
 export function Landing() {
+  useReveal();
   return (
     <div className="min-h-screen">
       <a href="#main" className="skip-link">

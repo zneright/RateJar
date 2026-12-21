@@ -7,10 +7,9 @@
 // light, lifted to #2FB38A on dark); the lid is always the logo amber.
 // `tone` pins one of them where the surface is fixed (e.g. the favicon tile).
 //
-// Motion (see index.css): "intro" sets the bands down, drops the lid and
-// draws the rate line through the gap between the bands once; "loop" is the
-// quieter repeating version used by <Loader />. Reduced motion shows the mark
-// at rest.
+// Motion (see index.css): "intro" sets the bands down and drops the lid on
+// once; "loop" is the quieter repeating version used by <Loader />. Reduced
+// motion shows the mark at rest.
 
 const BODY = { auto: "var(--rj-mark)", dark: "#2FB38A", light: "#134237" } as const;
 const LID = "#E08A2E";
@@ -55,10 +54,6 @@ export function BrandMark({
           style={{ fill: BODY[tone] }}
         />
       </g>
-      {motion && (
-        // The rate line: it runs through the gap between the two bands.
-        <line className="rj-rate" x1="300" x2="724" y1="494" y2="494" stroke={LID} strokeWidth="14" strokeLinecap="round" pathLength={1} />
-      )}
     </svg>
   );
 }

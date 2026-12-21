@@ -158,7 +158,7 @@ OFW sender ──create_order──▶ rate_jar_vault ──peek_validated_rate�
 
 **What goes on-chain:** amounts, jar ids, enums (tier, category, uploader role), timestamps, and SHA-256 hashes (receipts, notes, bills, attestations). Never names, phone numbers, messages or files. Receipts and notes are encrypted in the browser (AES-256-GCM, per-jar keys) before upload.
 
-**Design system.** Colours come from the logo: the jar's deep emerald tints the neutrals and the amber lid marks the target rate; red only means blocked or tampered. Light and dark themes are both first-class (the theme is set before first paint, saved per browser, and follows the system until you choose). Type is IBM Plex throughout: Plex Sans with tabular figures for text and numbers, Plex Mono for addresses and hashes. Tokens live in `web/src/index.css`.
+**Design system.** Colours come from the logo: the jar's deep emerald tints the neutrals and the amber lid marks the target rate; red only means blocked or tampered. Light and dark themes are both first-class (the theme is set before first paint, saved per browser, and follows the system until you choose). Type is IBM Plex throughout: Plex Sans with tabular figures for text and numbers, Plex Mono for addresses and hashes. Tokens live in `web/src/index.css`. The landing hero's jars are a three.js scene that loads only on that page, pauses off screen, stays still under reduced motion and falls back to flat jars without WebGL.
 
 ---
 

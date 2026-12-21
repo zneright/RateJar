@@ -430,9 +430,8 @@ html.theme-switching *::after {
 
 /* ----- Animated brand mark -----------------------------------------------------
    One orchestrated moment: the jar's two body bands set down from the bottom,
-   the amber lid drops onto them, then the rate line draws through the gap
-   between the bands ("the rate arrived"). The looping variant used by the
-   compact loader repeats a quieter version of the same story. */
+   then the amber lid drops onto them. The looping variant used by the compact
+   loader repeats a quieter version of the same story. */
 
 .rj-mark .rj-part {
   transform-box: fill-box;
@@ -453,11 +452,6 @@ html.theme-switching *::after {
   animation: rj-lid 560ms 260ms cubic-bezier(0.34, 1.4, 0.5, 1) both;
 }
 
-.rj-mark--intro .rj-rate {
-  stroke-dasharray: 1;
-  animation: rj-draw 420ms 600ms cubic-bezier(0.65, 0, 0.35, 1) both;
-}
-
 .rj-mark--loop .rj-base,
 .rj-mark--loop .rj-shoulder {
   transform-origin: center bottom;
@@ -471,11 +465,6 @@ html.theme-switching *::after {
 .rj-mark--loop .rj-lid {
   transform-origin: center;
   animation: rj-tip 1400ms ease-in-out infinite;
-}
-
-.rj-mark--loop .rj-rate {
-  stroke-dasharray: 1;
-  animation: rj-sweep 1400ms cubic-bezier(0.65, 0, 0.35, 1) infinite;
 }
 
 @keyframes rj-rise {
@@ -500,15 +489,6 @@ html.theme-switching *::after {
   }
 }
 
-@keyframes rj-draw {
-  from {
-    stroke-dashoffset: 1;
-  }
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-
 @keyframes rj-breathe {
   0%,
   100% {
@@ -528,16 +508,6 @@ html.theme-switching *::after {
   }
   50% {
     transform: translateY(-12%) rotate(-5deg);
-  }
-}
-
-@keyframes rj-sweep {
-  0% {
-    stroke-dashoffset: 1;
-  }
-  55%,
-  100% {
-    stroke-dashoffset: 0;
   }
 }
 
@@ -573,23 +543,37 @@ html.theme-switching *::after {
   }
 }
 
-/* Landing: the hero's rate line draws once. */
-.rj-draw-once {
-  stroke-dasharray: 1;
-  animation: rj-draw 1100ms 200ms cubic-bezier(0.65, 0, 0.35, 1) both;
+/* Landing: sections tilt up into place once, the first time they're seen. */
+[data-reveal] {
+  opacity: 0;
+  transform: perspective(900px) rotateX(16deg) translateY(28px);
+  transform-origin: 50% 100%;
+  transition:
+    opacity 600ms ease,
+    transform 800ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition-delay: var(--reveal-delay, 0ms);
+}
+
+[data-reveal][data-shown="true"] {
+  opacity: 1;
+  transform: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .skeleton,
   .rj-mark .rj-part,
-  .rj-mark .rj-rate,
-  .rj-splash-word,
-  .rj-draw-once {
+  .rj-splash-word {
     animation: none !important;
   }
 
   .jar-liquid,
   .skip-link {
+    transition: none;
+  }
+
+  [data-reveal] {
+    opacity: 1;
+    transform: none;
     transition: none;
   }
 
