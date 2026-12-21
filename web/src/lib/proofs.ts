@@ -298,7 +298,15 @@ export async function proofOverCap(ctx: ProofContext): Promise<ProofResult> {
 export async function proofTamper(ctx: ProofContext): Promise<ProofResult> {
   const state = await fresh();
   let { receipts } = await api.receipts({}, DEMO);
-  let receipt = receipts.find((r) => !r.shredded_at && r.onchain_tx && r.tampered_offset === null);
+  // Reuse a stored receipt only if the current demo vault has its fingerprint
+  // (receipts recorded on an earlier demo deployment read as "unrecorded").
+  let receipt: (typeof receipts)[number] | undefined;
+  for (const candidate of receipts.filter((r) => !r.shredded_at && r.onchain_tx && r.tampered_offset === null).slice(0, 3)) {
+    if ((await verifyReceipt(candidate)).status === "verified") {
+      receipt = candidate;
+      break;
+    }
+  }
   if (!receipt) {
     const jar = state.jars[0];
     if (!jar) throw new Error("Create jars first (Family Jars).");

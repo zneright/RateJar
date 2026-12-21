@@ -63,12 +63,12 @@ A blocked action has no transaction, by design: the guard refuses it during simu
 
 ---
 
-## Quickstart
+## How to run
 
 Needs **Node 22.12+**. Git for Windows (Git Bash) is needed only for the deploy script.
 
 ```bash
-git clone <this repo> ratejar && cd ratejar
+git clone https://github.com/zneright/RateJar.git ratejar && cd ratejar
 npm install
 npm run dev
 ```

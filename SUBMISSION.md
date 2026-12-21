@@ -10,10 +10,10 @@ Fill in the `<…>` placeholders before submitting. Everything else is taken fro
 
 **Links**
 
-- Live app: `<hosted URL>`
+- Live app: https://rate-jar.vercel.app
 - Demo video: `<video URL>`
-- Repo: `<GitHub URL>`
-- Demo vault on Stellar Expert: https://stellar.expert/explorer/testnet/contract/CBSXYEMQ35LA2ZQEIWXGMZBWK5ZGFND6NVMX5ZVCBPBJDV2PJPZSNY4U
+- Repo: https://github.com/zneright/RateJar
+- Demo vault on Stellar Expert: https://stellar.expert/explorer/testnet/contract/CBQSLV76PKPIJYPFX3IXTRW3F5N526GIRVMVBMCVFLYX2AIO6XMVLDXR
 
 ---
 

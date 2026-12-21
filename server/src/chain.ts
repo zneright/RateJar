@@ -107,6 +107,8 @@ export function withSource<T>(publicKey: string, task: () => Promise<T>): Promis
   return run;
 }
 
+const INVOKE_TIMEOUT_MS = 90_000;
+
 /** Simulates, then signs and submits a contract call; waits for the result. */
 export function invoke<T = unknown>(
   contractId: string,
@@ -116,7 +118,28 @@ export function invoke<T = unknown>(
   /** Other accounts whose `require_auth` the call needs (e.g. a second co-signer). */
   coSigners: Keypair[] = [],
 ): Promise<InvokeResult<T>> {
-  return withSource(signer.publicKey(), () => invokeNow<T>(contractId, method, args, signer, coSigners));
+  const queued = Date.now();
+  return withSource(signer.publicKey(), async () => {
+    const started = Date.now();
+    try {
+      // Cap each call so one transaction that never resolves can't stall every
+      // later call from the same key (the queue is strictly one at a time).
+      let timer: NodeJS.Timeout | undefined;
+      const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new ChainError({ name: "Timeout", source: "host", message: `${method} took over ${INVOKE_TIMEOUT_MS / 1000}s; Testnet may be busy, try again`, raw: "timeout" }, method)), INVOKE_TIMEOUT_MS);
+      });
+      try {
+        return await Promise.race([invokeNow<T>(contractId, method, args, signer, coSigners), timeout]);
+      } finally {
+        clearTimeout(timer);
+      }
+    } finally {
+      const waited = started - queued;
+      const took = Date.now() - started;
+      // A slow signer queue is the first thing to look at when a demo call hangs.
+      if (waited + took > 20_000) console.warn(`[chain] ${method} on ${contractId.slice(0, 6)}… waited ${waited} ms in queue, ran ${took} ms`);
+    }
+  });
 }
 
 async function invokeNow<T>(

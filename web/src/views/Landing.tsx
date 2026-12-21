@@ -232,7 +232,7 @@ function Hero() {
           Send home when the peso is worth more.
         </h1>
         <p className="mt-5 max-w-[34rem] text-lead text-fg-2">
-          RateJar holds your dollars until $1 reaches the rate you picked. Then it splits the padala into your family's jars for groceries, school, bills and emergencies.
+          RateJar holds your dollars until $1 reaches the rate you picked, then turns them into pesos at that rate in one step. Your family's jars hold the pesos, so what you locked is what they get.
         </p>
         <div className="mt-8 flex flex-wrap gap-3">
           {signedIn ? (
@@ -267,15 +267,15 @@ function Hero() {
 const STEPS = [
   {
     title: "Lock dollars and pick your rate",
-    text: "Say “send when $1 reaches ₱59.” Add a deadline: if the rate never comes, get a refund or send anyway. You choose.",
+    text: "Say “send when $1 reaches ₱65.” Add a deadline: if the rate never comes, get a refund or send anyway. You choose.",
   },
   {
     title: "RateJar watches the rate for you",
     text: "Two independent price feeds are signed and checked together on-chain. When they agree that your rate is here, it sends.",
   },
   {
-    title: "It pours into your family's jars",
-    text: "The money splits by your percentages. Each jar has its own address, its own rules, and its own receipts.",
+    title: "Pesos land in your family's jars",
+    text: "The dollars become pesos at the checked rate and split by your percentages. Each jar goes to one person, who claims those pesos whenever they need them, even if the rate drops later.",
   },
 ];
 
@@ -311,7 +311,7 @@ const GUARANTEES: { title: string; text: string; spec: ReactNode }[] = [
   },
   {
     title: "Every jar has its own address",
-    text: "Money lands in a named jar, not one big pot, so anyone can see where each peso went.",
+    text: "Money lands in a named jar for one person, not one big pot, so the sender can see where each peso went.",
     spec: "CAP-84 muxed W… address per jar",
   },
   {
@@ -366,7 +366,7 @@ function Safety() {
 
 const ROLES = [
   { role: "The sender abroad", text: "Locks dollars, sets the rate and the jar split, and answers requests from home." },
-  { role: "Family at home", text: "Sees each jar, spends from it, uploads receipts and asks for a change when a bill comes up." },
+  { role: "Family at home", text: "Sees only their own jars, claims from them, uploads receipts and asks for a change when a bill comes up." },
   { role: "Trusted co-signers", text: "Two of them together can release emergency money fast, up to a monthly limit." },
 ];
 

@@ -1,5 +1,9 @@
 import { config, contractsConfigured } from "./config.js";
 import { restoreDatabase, startDatabaseBackups } from "./dbBackup.js";
+import { installRpcRetry } from "./rpcRetry.js";
+
+// Ride out a busy public Testnet RPC instead of failing the first request.
+installRpcRetry();
 
 // On a host without a disk, bring back the last database snapshot before the
 // database (and everything that uses it) is opened.
