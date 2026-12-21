@@ -55,6 +55,7 @@ export function SendMoneyForm({ onTarget }: { onTarget?: (rate: bigint | null) =
   const { state, act, role, notify, canSign, mode, balance, household, refresh, trackTx, account } = useApp();
   const midRate = useMidRate();
   const [when, setWhen] = useState<"now" | "rate">("now");
+  const [editFee, setEditFee] = useState(false);
   const jars = state?.jars ?? [];
   const [amount, setAmount] = useState("10");
   const [target, setTarget] = useState("");
@@ -193,7 +194,7 @@ export function SendMoneyForm({ onTarget }: { onTarget?: (rate: bigint | null) =
 
       <div className="grid gap-4 sm:grid-cols-2">
         <Field
-          label="How much to send (USDC)"
+          label="How much to send ($)"
           hint={mode === "household" && balance !== null ? `You have $${formatUnits(balance)}` : undefined}
         >
           <div className="flex gap-2">
@@ -201,9 +202,21 @@ export function SendMoneyForm({ onTarget }: { onTarget?: (rate: bigint | null) =
             {mode === "household" && <AddMoneyButton variant="secondary" className="h-auto shrink-0" />}
           </div>
         </Field>
-        <Field label="Cash-out fee (%)" hint="What the cash-out partner keeps. Up to 10%.">
-          <input className="field" inputMode="decimal" value={spread} onChange={(e) => setSpread(e.target.value)} />
-        </Field>
+        {editFee ? (
+          <Field label="Cash-out partner fee (%)" hint="What the partner keeps for paying out pesos. Up to 10%.">
+            <input className="field" inputMode="decimal" value={spread} onChange={(e) => setSpread(e.target.value)} />
+          </Field>
+        ) : (
+          <div className="flex flex-col justify-center text-cell text-fg-2 sm:pt-6">
+            <span>
+              Cash-out partner fee <span className="num font-medium text-fg">{spread || "0"}%</span>{" "}
+              <button type="button" className="text-brand-bright hover:underline" onClick={() => setEditFee(true)}>
+                change
+              </button>
+            </span>
+            <span className="text-caption text-fg-3">Already taken out of what your family gets.</span>
+          </div>
+        )}
         {when === "rate" && (
           <>
             <Field label="Send when $1 reaches (₱)" hint={midRate ? `Today $1 = ₱${formatRate(midRate, 2)}` : undefined}>
@@ -254,7 +267,7 @@ export function SendMoneyForm({ onTarget }: { onTarget?: (rate: bigint | null) =
           <p className="num mt-0.5 text-fg">{netPhp ? `₱${formatFixed(netPhp)}` : "—"}</p>
         </div>
         <div>
-          <p className="text-fg-3" title="min_effective_rate, enforced by the contract">Lowest rate allowed</p>
+          <p className="text-fg-3" title="min_effective_rate, enforced by the contract">Never sends below</p>
           <p className="num mt-0.5 text-fg">{floor ? `₱${formatRate(floor)}` : "—"}</p>
         </div>
       </div>
@@ -265,7 +278,10 @@ export function SendMoneyForm({ onTarget }: { onTarget?: (rate: bigint | null) =
           {jars.map((jar) => (
             <label key={jar.id} className="flex flex-col items-center rounded-lg border border-line bg-canvas/40 px-3 pt-3 pb-3">
               <JarVessel fill={Math.min(100, Number(splits[jar.id]) || 0) / 100} tier={jar.tier} width={44} />
-              <span className="mt-2 mb-2 text-label text-fg-2">{jarLabel(jar.kind)}</span>
+              <span className="mt-2 text-label text-fg-2">{jarLabel(jar.kind)}</span>
+              <span className="num mb-2 text-caption text-fg-3">
+                {netPhp && Number(splits[jar.id]) > 0 ? `≈ ₱${formatFixed((netPhp * BigInt(Math.round(Number(splits[jar.id]) * 100))) / 10_000n)}` : " "}
+              </span>
               <div className="relative w-full">
                 <input
                   className="field pr-7"

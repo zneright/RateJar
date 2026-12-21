@@ -61,7 +61,9 @@ export function Pill({ tone = "neutral", dot, children, className = "" }: { tone
 /** Marks anything signed by a server-held Testnet key rather than the user's own wallet. */
 export function DemoKeyBadge({ className = "" }: { className?: string }) {
   const { mode } = useApp();
-  if (mode !== "demo") return <SignedByYouBadge className={className} />;
+  // In your own family every action is yours, signed in your browser: no stamp needed.
+  // The demo discloses that a server-held Testnet key signs for the chosen role.
+  if (mode !== "demo") return null;
   return (
     <span
       title="Signed by a server-held Stellar Testnet key for this role (demo only; enabled by ENABLE_DEMO_CONTROLS)."

@@ -10,11 +10,12 @@ import {
   applySpread,
   convertToPhp,
   formatCountdown,
+  formatDay,
   formatRate,
   formatTime,
   formatFixed,
   formatUnits,
-  formatUsdc,
+  formatUsd,
   parseAmount,
   RATE_SCALE,
 } from "../lib/format";
@@ -122,10 +123,10 @@ function RateChart({ target }: { target: bigint | null }) {
             itemStyle={{ color: c.fg, fontFamily: c.mono }}
             cursor={{ stroke: c.line }}
             labelFormatter={(t) => new Date(Number(t) * 1000).toLocaleString("en-PH")}
-            formatter={(v, name) => [`₱${Number(v).toFixed(4)}`, name === "relay_a" ? "Relay A (ECB)" : "Relay B (open.er-api)"]}
+            formatter={(v, name) => [`₱${Number(v).toFixed(2)}`, name === "relay_a" ? "ECB reference rate" : "Market rate"]}
           />
           <Legend
-            formatter={(name) => (name === "relay_a" ? "Relay A · ECB reference" : "Relay B · open.er-api")}
+            formatter={(name) => (name === "relay_a" ? "ECB reference rate" : "Market rate")}
             wrapperStyle={{ fontSize: 12, color: c.fg2 }}
           />
           {targetNum && (
@@ -186,8 +187,8 @@ function OrdersTable() {
   if (!orders) return <div className="space-y-3 p-6">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-10 w-full" />)}</div>;
   if (orders.length === 0) {
     return (
-      <EmptyState icon={<ListOrdered className="size-4" />} title="No orders yet">
-        Create one above. It sends by itself when your rate is reached.
+      <EmptyState icon={<ListOrdered className="size-4" />} title="No padala yet">
+        Your first padala will show here. Send one from Family Jars.
       </EmptyState>
     );
   }
@@ -232,9 +233,12 @@ function OrdersTable() {
           <li key={order.id} className="space-y-3 px-5 py-4">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <p className="num text-card-title">{formatUsdc(order.amount)} USDC</p>
+                <p className="num text-card-title">
+                  {formatUsd(order.amount)}
+                  {order.status === "Settled" && order.pesoAmount && <span className="text-fg-2"> → ₱{formatFixed(order.pesoAmount)}</span>}
+                </p>
                 <p className="text-cell text-fg-3">
-                  Send at <span className="num text-fg-2">₱{formatRate(order.targetRate, 2)}</span> · <span className="num">#{order.id}</span>
+                  <span className="num">{formatDay(order.createdTs)}</span> · target <span className="num text-fg-2">₱{formatRate(order.targetRate)}</span>
                 </p>
               </div>
               <Pill tone={STATUS_TONE[order.status]} dot>{STATUS_TEXT[order.status]}</Pill>
@@ -242,12 +246,8 @@ function OrdersTable() {
             <p className="text-cell text-fg-2">
               {order.status === "Settled" ? (
                 <>
-                  Locked at <span className="num">₱{formatRate(order.effectiveRate, 2)}</span> per $1 after the fee
-                  {order.pesoAmount && (
-                    <>
-                      : family got <span className="num font-medium text-fg">₱{formatFixed(order.pesoAmount)}</span>
-                    </>
-                  )}
+                  Locked at <span className="num">₱{formatRate(order.effectiveRate)}</span> per $1 after the fee
+                  {order.pesoAmount && <>, in your family's jars</>}
                 </>
               ) : (
                 timeLeft(order)
@@ -263,7 +263,7 @@ function OrdersTable() {
         <table className="w-full min-w-[760px] text-left text-cell">
           <thead className="text-label text-fg-3">
             <tr className="border-b border-line">
-              {["Order", "Amount", "Send at", "Status", "Time", "Locked rate / family got", "Proof", ""].map((h) => (
+              {["Date", "You sent", "Target", "Status", "When", "Locked rate / family got", "Receipt", ""].map((h) => (
                 <th key={h} className="px-4 py-3 font-medium whitespace-nowrap first:pl-6 last:pr-6">{h}</th>
               ))}
             </tr>
@@ -271,8 +271,8 @@ function OrdersTable() {
           <tbody>
             {orders.map((order) => (
               <tr key={order.id} className="border-b border-line transition-colors last:border-0 hover:bg-elevated/50">
-                <td className="num px-4 py-3.5 pl-6 whitespace-nowrap text-fg-2">#{order.id}</td>
-                <td className="num px-4 py-3.5 whitespace-nowrap">{formatUsdc(order.amount)} USDC</td>
+                <td className="num px-4 py-3.5 pl-6 whitespace-nowrap text-fg-2" title={`Order #${order.id}`}>{formatDay(order.createdTs)}</td>
+                <td className="num px-4 py-3.5 whitespace-nowrap">{formatUsd(order.amount)}</td>
                 <td className="num px-4 py-3.5 whitespace-nowrap">₱{formatRate(order.targetRate, 2)}</td>
                 <td className="px-4 py-3.5 whitespace-nowrap"><Pill tone={STATUS_TONE[order.status]} dot>{STATUS_TEXT[order.status]}</Pill></td>
                 <td className="px-4 py-3.5 whitespace-nowrap text-fg-2">{timeLeft(order)}</td>
@@ -314,17 +314,11 @@ export function Overview() {
     <>
       <PageHeader
         title="Overview"
-        description="Today's peso rate, what's waiting to send, and every padala so far. To send money, open Family Jars."
-        action={
-          config?.contracts.vault && (
-            <a href={explorer.contract(state?.vault.id ?? config.contracts.vault.id)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[13px] text-fg-2 hover:text-fg">
-              Vault on Stellar Expert <ArrowUpRight className="size-3.5" />
-            </a>
-          )
-        }
+        description="Today's peso rate, what's waiting to send, and every padala so far."
       />
 
-      <HowItWorks />
+      {/* The explainer is for first-timers: once something has been sent, it steps aside. */}
+      {state && state.orders.length === 0 && <HowItWorks />}
 
       <div className="grid gap-5 md:grid-cols-3">
         <Stat
@@ -346,7 +340,7 @@ export function Overview() {
             )
           }
         />
-        <Stat label="Waiting to send" loading={!state} value={pending.length} sub={pending.length ? `${formatUsdc(pending.reduce((s, o) => s + BigInt(o.amount), 0n))} USDC locked until the rate comes` : "Nothing waiting"} />
+        <Stat label="Waiting to send" loading={!state} value={pending.length} sub={pending.length ? `${formatUsd(pending.reduce((s, o) => s + BigInt(o.amount), 0n))} locked until the rate comes` : "Nothing waiting"} />
         <Stat label="Family would get" loading={!state || !fx} value={netPhp !== null ? `₱${formatFixed(netPhp)}` : "—"} sub="If everything waiting sent at today's rate, after fees" />
       </div>
 
@@ -354,7 +348,7 @@ export function Overview() {
         <Card
           className="order-2 xl:order-1"
           title="Peso rate, last 24 hours"
-          action={<span className="text-caption text-fg-3" title="Reflector Testnet has no PHP feed yet">2 signed price sources</span>}
+          action={<span className="text-caption text-fg-3" title="Two independent rate feeds, each signed; Reflector Testnet has no PHP feed yet">Checked by 2 sources</span>}
         >
           <RateChart target={lastTarget} />
         </Card>
@@ -379,13 +373,16 @@ export function Overview() {
         </Card>
       </div>
 
-      <Card title="Your orders" className="mt-5" padded={false} action={state && <span className="text-label text-fg-3"><span className="num">{state.orders.length}</span> total</span>}>
+      <Card title="Your padala history" className="mt-5" padded={false} action={state && <span className="text-label text-fg-3"><span className="num">{state.orders.length}</span> total</span>}>
         <OrdersTable />
       </Card>
 
-      {state?.orders.some((o) => o.status === "Settled") && (
+      {state && config?.contracts.vault && (
         <p className="mt-3 text-xs text-fg-3">
-          Settlement transactions are listed on the vault's contract page. <TxLink hash="" href={explorer.contract(state.vault.id)} label="Open vault events" />
+          Every padala is recorded publicly on Stellar.{" "}
+          <a href={explorer.contract(state.vault.id)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-fg-2 hover:text-fg">
+            See the full record <ArrowUpRight className="size-3" aria-hidden />
+          </a>
         </p>
       )}
     </>

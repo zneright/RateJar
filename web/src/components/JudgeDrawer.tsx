@@ -344,7 +344,7 @@ export function JudgeDrawer() {
               <div className="flex flex-wrap items-center gap-2 text-cell text-fg-3">
                 Feed
                 <Pill tone={fx?.demoMode === "live" ? "verified" : "pending"} dot>{fx?.demoMode ?? "—"}</Pill>
-                {fx?.offChainMedian && <span className="num text-fg-2">₱{formatRate(fx.offChainMedian.rate)}</span>}
+                {fx?.offChainMedian && <span className="num text-fg-2">₱{formatRate(fx.offChainMedian.rate, 4)}</span>}
                 <SimulatedBadge />
               </div>
               <div className="flex flex-wrap gap-2">

@@ -20,7 +20,7 @@ const NAV = [
   { to: ROUTES.overview, label: "Overview", short: "Home", icon: LayoutGrid },
   { to: ROUTES.jars, label: "Family Jars", short: "Jars", icon: PiggyBank },
   { to: ROUTES.receipts, label: "Receipts", short: "Receipts", icon: Receipt },
-  { to: ROUTES.overrides, label: "Overrides", short: "Requests", icon: ShieldCheck },
+  { to: ROUTES.overrides, label: "Requests", short: "Requests", icon: ShieldCheck },
 ] as const;
 
 function NavItem({ to, label, short, icon: Icon, compact }: { to: string; label: string; short: string; icon: typeof LayoutGrid; compact?: boolean }) {
@@ -207,11 +207,11 @@ function Toasts() {
             />
             <div className="min-w-0 flex-1">
               <p className="text-sm font-medium">{toast.title}</p>
-              {toast.detail && <p className="mt-1 text-[13px] break-words text-fg-2">{toast.detail.length === 64 ? <span className="mono">{toast.detail.slice(0, 16)}…</span> : toast.detail}</p>}
+              {toast.detail && !/^[0-9a-f]{64}$/i.test(toast.detail) && <p className="mt-1 text-[13px] break-words text-fg-2">{toast.detail}</p>}
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 {toast.href && (
                   <a href={toast.href} target="_blank" rel="noreferrer" className="text-[13px] text-action hover:underline">
-                    View on Stellar Expert ↗
+                    View receipt ↗
                   </a>
                 )}
                 {toast.demoSigner && (

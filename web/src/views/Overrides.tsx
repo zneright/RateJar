@@ -367,7 +367,7 @@ export function Overrides() {
   return (
     <>
       <PageHeader
-        title="Overrides"
+        title="Requests"
         description="Something came up? The family can ask to move money from one jar to another, one time. The OFW sender says yes or no. Requests expire after 48 hours."
       />
       <div className="grid gap-5 xl:grid-cols-[1fr_1.3fr]">

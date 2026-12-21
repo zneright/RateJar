@@ -33,6 +33,9 @@ export function formatUnits(value: bigint | string, minFraction = 2, decimals = 
 
 export const formatUsdc = (value: bigint | string) => formatUnits(value, 2);
 
+/** What the sender sees: dollars, to the cent. 100000000n -> "$10.00" (the token is USDC). */
+export const formatUsd = (value: bigint | string) => `$${formatFixed(value)}`;
+
 /** Fixed decimals, truncated (never rounds a balance up). 3175524990n -> "317.55" */
 export function formatFixed(value: bigint | string, fraction = 2, decimals = TOKEN_DECIMALS): string {
   const v = typeof value === "string" ? BigInt(value) : value;
@@ -40,8 +43,8 @@ export function formatFixed(value: bigint | string, fraction = 2, decimals = TOK
   return formatUnits((v / step) * step, fraction, decimals);
 }
 
-/** PHP per USD x 10^7 -> "64.1520" */
-export function formatRate(value: bigint | string, fraction = 4): string {
+/** PHP per USD x 10^7 -> "64.15" (pass 4 for the exact relay figure) */
+export function formatRate(value: bigint | string, fraction = 2): string {
   const v = typeof value === "string" ? BigInt(value) : value;
   const whole = v / RATE_SCALE;
   const frac = (v % RATE_SCALE).toString().padStart(7, "0").slice(0, fraction);
@@ -93,4 +96,11 @@ export function formatAgo(unixSeconds: number, now = Date.now() / 1000): string 
   if (delta < 3600) return `${Math.floor(delta / 60)}m ago`;
   if (delta < 86_400) return `${Math.floor(delta / 3600)}h ago`;
   return `${Math.floor(delta / 86_400)}d ago`;
+}
+
+/** "Dec 21" (adds the year when it isn't this year). */
+export function formatDay(unixSeconds: number): string {
+  const d = new Date(unixSeconds * 1000);
+  const sameYear = d.getFullYear() === new Date().getFullYear();
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric", ...(sameYear ? {} : { year: "numeric" }) });
 }
