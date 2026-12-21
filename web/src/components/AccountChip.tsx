@@ -1,9 +1,10 @@
 // Top-bar account chip for a signed-in person: name, family switcher,
 // balance with Add money (a simulated top-up on Testnet), and log out.
 
-import { ChevronDown, Fingerprint, LogOut, UserRound } from "lucide-react";
+import { Fingerprint, LogOut, UserPlus, UserRound } from "lucide-react";
 import { useState } from "react";
-import { shortAddress } from "../lib/account";
+import { savedAccounts, session, setActive, shortAddress, type SavedAccount } from "../lib/account";
+import { SignInDialog } from "./SignInDialog";
 import { errorText } from "../lib/api";
 import { explorer } from "../lib/explorer";
 import { AddMoneyButton } from "./AddMoney";
@@ -16,7 +17,7 @@ import { FamiliesList } from "./Families";
 export const ROLE_NAME = { ofw: "OFW Sender", family: "Family Member", cosigner: "Co-Signer" } as const;
 
 export function AccountChip() {
-  const { account, profile, household, balance, signOut, reloadMe, notify } = useApp();
+  const { account, profile, balance, signOut, reloadMe, notify } = useApp();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   if (!account) return null;
@@ -38,16 +39,11 @@ export function AccountChip() {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="flex h-9 max-w-[220px] items-center gap-2 rounded-lg border border-line bg-card pr-2 pl-1 text-left transition-colors hover:border-line-hover"
+        aria-label={`Your account: ${display}`}
+        title={`Your account: ${display}`}
+        className="inline-flex size-9 items-center justify-center rounded-lg border border-line text-fg-2 transition-colors hover:border-line-hover hover:bg-elevated hover:text-fg lg:size-8"
       >
-        <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-elevated text-fg-2">
-          {account.kind === "passkey" ? <Fingerprint className="size-3.5" /> : <UserRound className="size-3.5" />}
-        </span>
-        <span className="min-w-0">
-          <span className="block truncate text-[13px] leading-4 font-medium text-fg">{display}</span>
-          <span className="block truncate text-[11px] leading-3.5 text-fg-3">{household ? `${ROLE_NAME[household.role]} · ${household.name}` : "No family yet"}</span>
-        </span>
-        <ChevronDown className="size-3.5 shrink-0 text-fg-3" />
+        {account.kind === "passkey" ? <Fingerprint className="size-4" aria-hidden /> : <UserRound className="size-4" aria-hidden />}
       </button>
 
       <Modal open={open} onClose={() => setOpen(false)} title="Your account" width="max-w-md">
@@ -87,6 +83,8 @@ export function AccountChip() {
             <FamiliesList onDone={() => setOpen(false)} />
           </div>
 
+          <OtherAccounts onSwitched={() => setOpen(false)} />
+
           <div className="flex items-center justify-between gap-3 border-t border-line pt-4">
             <span className="mono text-caption text-fg-3">{shortAddress(account.address, 6, 6)}</span>
             <Button
@@ -105,3 +103,65 @@ export function AccountChip() {
     </>
   );
 }
+
+/**
+ * Everyone who has used RateJar in this browser. Switching is instant while
+ * that person's session is still valid (otherwise they sign the challenge
+ * again). The choice is per tab, so two people can be open side by side.
+ */
+function OtherAccounts({ onSwitched }: { onSwitched: () => void }) {
+  const { account, signIn, notify } = useApp();
+  const [adding, setAdding] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const others = savedAccounts().filter((a) => a.address !== account?.address);
+
+  const switchTo = async (next: SavedAccount) => {
+    setBusy(next.address);
+    try {
+      if (session(next.address)) setActive(next.address);
+      else await signIn(next);
+      onSwitched();
+    } catch (error) {
+      notify({ tone: "blocked", title: "Couldn't switch account", detail: errorText(error) });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <div>
+      <p className="label">Other accounts on this device</p>
+      {others.length > 0 && (
+        <ul className="mb-2 divide-y divide-line overflow-hidden rounded-lg border border-line">
+          {others.map((a) => (
+            <li key={a.address} className="flex items-center gap-3 px-3 py-2">
+              <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-elevated text-fg-2">
+                {a.kind === "passkey" ? <Fingerprint className="size-3.5" /> : <UserRound className="size-3.5" />}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-cell text-fg">{a.name || (a.kind === "passkey" ? "Passkey wallet" : "Test account")}</span>
+                <span className="mono block truncate text-caption text-fg-3">{shortAddress(a.address)}</span>
+              </span>
+              <Button size="sm" busy={busy === a.address} disabled={busy !== null} onClick={() => switchTo(a)}>
+                Switch
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <Button size="sm" variant="ghost" onClick={() => setAdding(true)}>
+        <UserPlus className="size-3.5" aria-hidden /> Add another account
+      </Button>
+      <p className="mt-1.5 text-caption text-fg-3">Each browser tab can show a different person, e.g. you in one tab and a family member in another.</p>
+      <SignInDialog
+        open={adding}
+        onClose={() => setAdding(false)}
+        onDone={() => {
+          setAdding(false);
+          onSwitched();
+        }}
+      />
+    </div>
+  );
+}
+

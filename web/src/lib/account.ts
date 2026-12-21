@@ -48,14 +48,24 @@ export function upsertAccount(account: SavedAccount): void {
   saveAccounts([...list, account]);
 }
 
+// The active account is per browser tab (sessionStorage), so one browser can
+// show different people side by side, e.g. the sender in one tab and a family
+// member in another. A new tab starts with the account used last (localStorage).
 export function activeAccount(): SavedAccount | null {
-  const address = localStorage.getItem(ACTIVE);
+  const address = sessionStorage.getItem(ACTIVE) ?? localStorage.getItem(ACTIVE);
   return savedAccounts().find((a) => a.address === address) ?? null;
 }
 
 export function setActive(address: string | null): void {
-  if (address) localStorage.setItem(ACTIVE, address);
-  else localStorage.removeItem(ACTIVE);
+  if (address) {
+    sessionStorage.setItem(ACTIVE, address);
+    localStorage.setItem(ACTIVE, address);
+  } else {
+    // Log out in this tab only; other tabs keep their person signed in.
+    const current = sessionStorage.getItem(ACTIVE) ?? localStorage.getItem(ACTIVE);
+    sessionStorage.setItem(ACTIVE, "");
+    if (localStorage.getItem(ACTIVE) === current) localStorage.removeItem(ACTIVE);
+  }
   window.dispatchEvent(new Event(EVENT));
 }
 

@@ -2,8 +2,10 @@
 //
 // Passkey wallets: smart-account-kit 0.11.1 with the stellar-accounts v0.8.0
 // account build and the canonical Testnet WebAuthn verifier. Transactions are
-// fee-sponsored through the kit's relayer proxy, which fronts OpenZeppelin
-// Relayer Channels, so a passkey user never needs XLM.
+// fee-sponsored through SDF's relayer proxy, which fronts OpenZeppelin Relayer
+// Channels, so a passkey user never needs XLM. That proxy only answers browsers
+// from origins it allows, so the app reaches it through RateJar's own
+// /api/relayer pass-through (same origin, request forwarded unchanged).
 //
 // The passkey wallet is a C... smart account. In RateJar it can be linked as a
 // jar's recipient and then claim from that jar with a passkey signature.
@@ -17,8 +19,10 @@ import { TESTNET } from "./explorer";
 const KIT_DEFAULTS = {
   accountWasmHash: "c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1",
   webauthnVerifier: "CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F",
-  relayerUrl: "https://smart-account-relayer-proxy.sdf-ecosystem.workers.dev",
 };
+
+/** Same-origin pass-through to the relayer (see server/src/relayer.ts). */
+const relayerUrl = () => `${window.location.origin}/api/relayer`;
 
 const env = import.meta.env;
 
@@ -30,7 +34,7 @@ export function kit(): SmartAccountKit {
     networkPassphrase: TESTNET.networkPassphrase,
     accountWasmHash: env.VITE_ACCOUNT_WASM_HASH || KIT_DEFAULTS.accountWasmHash,
     webauthnVerifierAddress: env.VITE_WEBAUTHN_VERIFIER || KIT_DEFAULTS.webauthnVerifier,
-    relayerUrl: env.VITE_RELAYER_URL || KIT_DEFAULTS.relayerUrl,
+    relayerUrl: env.VITE_RELAYER_URL || relayerUrl(),
     rpName: "RateJar (Testnet)",
     // Defaults to the page's own domain, so passkeys work on any HTTPS host without config.
     rpId: env.VITE_PASSKEY_RP_ID || undefined,

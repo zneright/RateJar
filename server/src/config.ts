@@ -51,6 +51,8 @@ export const config = {
   rpcUrl: env("STELLAR_RPC_URL", "https://soroban-testnet.stellar.org"),
   networkPassphrase: env("STELLAR_NETWORK_PASSPHRASE", "Test SDF Network ; September 2015"),
   explorerBase: "https://stellar.expert/explorer/testnet",
+  /** Where /api/relayer forwards passkey-wallet transactions (SDF's proxy to OZ Relayer Channels). */
+  relayerUpstream: env("PASSKEY_RELAYER_URL", "https://smart-account-relayer-proxy.sdf-ecosystem.workers.dev"),
 
   contracts: {
     oracleGuard: env("ORACLE_GUARD_CONTRACT_ID", deployment.oracle_guard ?? ""),

@@ -64,6 +64,7 @@ import {
   members,
   setName,
 } from "./households.js";
+import { RelayerError, forwardToRelayer } from "./relayer.js";
 import { SponsorError, addSignature, getRequest, pendingFor, prepare } from "./sponsor.js";
 import { VaultCallError, buildVaultCall } from "./vaultCalls.js";
 
@@ -144,6 +145,20 @@ export function createApp() {
       relay: status.relay,
       keeper: status.keeper,
     });
+  });
+
+  // ----- Passkey relayer pass-through (CORS-safe; see relayer.ts) -------------------
+
+  app.post("/api/relayer", async (req, res) => {
+    const forwarded = String(req.headers["x-forwarded-for"] ?? "").split(",")[0]?.trim();
+    const client = forwarded || req.ip || "unknown";
+    try {
+      const { status, json } = await forwardToRelayer(client, req.body);
+      res.status(status).json(json);
+    } catch (error) {
+      if (error instanceof RelayerError) return void res.status(error.status).json({ success: false, error: error.message });
+      res.status(502).json({ success: false, error: "The fee relayer did not answer. Try again in a moment." });
+    }
   });
 
   app.get("/api/config", (_req, res) => {
