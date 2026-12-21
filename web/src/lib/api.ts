@@ -49,6 +49,8 @@ export interface Order {
   createdTs: number;
   settledRate: string;
   effectiveRate: string;
+  /** Pesos the jars got at settlement (null on vaults from before peso jars). */
+  pesoAmount: string | null;
 }
 
 export interface OverrideRequest {
@@ -66,7 +68,8 @@ export interface OverrideRequest {
 
 export interface VaultState {
   fetchedAt: number;
-  vault: { id: string; owner: string; token: string; frozen: boolean; receiptRecorder: string };
+  /** pesoToken: jars hold pesos (TPHP); null on a vault from before peso jars (jars hold USDC). */
+  vault: { id: string; owner: string; token: string; pesoToken: string | null; frozen: boolean; receiptRecorder: string };
   cosigners: string[];
   jars: Jar[];
   orders: Order[];
@@ -83,6 +86,8 @@ export interface AppConfig {
   explorerBase: string;
   tokenMode: "circle" | "test";
   tokenAsset: string | null;
+  /** TPHP test peso token, "CODE:ISSUER"; G... accounts trust it to claim from jars. */
+  pesoAsset: string | null;
   householdsEnabled: boolean;
   /** Families one sender may keep in their vault (they share its 8 jars). */
   maxFamilies?: number;
@@ -91,6 +96,7 @@ export interface AppConfig {
     oracleGuard: { id: string; url: string } | null;
     vault: { id: string; url: string } | null;
     token: { id: string; url: string } | null;
+    pesoToken: { id: string; url: string } | null;
   };
 }
 
@@ -322,11 +328,11 @@ export const api = {
   authVerify: (address: string, proof: string) =>
     request<{ token: string; expiresAt: number; address: string; kind: string; account: Account }>("/api/auth/verify", json({ address, proof })),
   logout: () => request<{ ok: boolean }>("/api/auth/logout", { method: "POST" }),
-  me: () => request<{ account: Account; households: Household[]; balance: string | null }>("/api/me"),
+  me: () => request<{ account: Account; households: Household[]; balance: string | null; pesoBalance: string | null }>("/api/me"),
   setName: (name: string) => request<{ account: Account }>("/api/me", { ...json({ name }), method: "PATCH" }),
   /** Testnet top-up: mints test dollars (simulated "Add money"). */
   fund: (amount = 100) =>
-    request<{ friendbot: boolean; needsTrustline?: boolean; asset?: string; minted?: string; hash?: string; url?: string }>(
+    request<{ friendbot: boolean; needsTrustline?: boolean; asset?: string; assets?: string[]; minted?: string; hash?: string; url?: string }>(
       "/api/fund",
       json({ amount }),
     ),

@@ -9,6 +9,9 @@
 //! * Orders escrow USDC until `oracle_guard` validates a USD/PHP rate that
 //!   reaches the target (and, after the partner spread, the floor), or until
 //!   the deadline fallback runs. Anyone may trigger a valid order.
+//! * Settlement locks the rate: in the same transaction the FX partner pays
+//!   `amount x effective_rate` in the peso token (from an allowance it gave
+//!   this vault) and receives the USDC. Jars hold, and pay out, pesos.
 //! * Receipts, override notes and Travel-Rule attestations are recorded as
 //!   SHA-256 hashes only. No personal data is stored on-chain.
 //!
@@ -33,6 +36,8 @@ use soroban_sdk::{
 };
 
 const BPS_DENOMINATOR: i128 = 10_000;
+/// Rates are PHP per USD scaled by 10^7; both tokens use 7 decimals.
+const RATE_SCALE: i128 = 10_000_000;
 const MAX_JARS: u64 = 8;
 const MAX_SPLITS: u32 = 8;
 const MAX_SPREAD_BPS: u32 = 1_000; // 10%
@@ -74,12 +79,16 @@ impl RateJarVault {
         env: Env,
         owner: Address,
         token: Address,
+        peso_token: Address,
+        fx_partner: Address,
         oracle_guard: Address,
         receipt_recorder: Address,
     ) {
         let config = VaultConfig {
             owner,
             token,
+            peso_token,
+            fx_partner,
             oracle_guard,
             receipt_recorder,
             frozen: false,
@@ -222,8 +231,8 @@ impl RateJarVault {
     // Deposits and claims
     // =====================================================================
 
-    /// Deposits `amount` into the jar addressed by `jar`, a CAP-84 muxed
-    /// address of this vault (`W...`). `from` may itself be muxed; its
+    /// Deposits `amount` pesos into the jar addressed by `jar`, a CAP-84
+    /// muxed address of this vault (`W...`). `from` may itself be muxed; its
     /// underlying address authorizes and pays.
     pub fn deposit_to_jar(
         env: Env,
@@ -244,7 +253,7 @@ impl RateJarVault {
 
         let payer = from.address();
         payer.require_auth();
-        token(&env, &config).transfer(&payer, env.current_contract_address(), &amount);
+        pesos(&env, &config).transfer(&payer, env.current_contract_address(), &amount);
 
         stored.balance = stored
             .balance
@@ -276,7 +285,7 @@ impl RateJarVault {
         }
         jar.balance -= amount;
         save_jar(&env, &jar);
-        token(&env, &config).transfer(&env.current_contract_address(), &jar.recipient, &amount);
+        pesos(&env, &config).transfer(&env.current_contract_address(), &jar.recipient, &amount);
         extend_instance(&env);
         Claimed {
             jar_id,
@@ -344,6 +353,7 @@ impl RateJarVault {
             created_ts: now,
             settled_rate: 0,
             effective_rate: 0,
+            peso_amount: 0,
         };
         save_order(&env, &order);
         extend_instance(&env);
@@ -433,17 +443,47 @@ impl RateJarVault {
             None => None,
         };
 
-        let status = match outcome {
+        // Lock the rate: the partner pays the pesos first, then gets the USDC.
+        // If it can't (no allowance or balance), fail closed: keep the order
+        // pending before the deadline, refund the owner after it.
+        let outcome = match outcome {
             Some((rate, effective)) => {
-                let allocations = allocate(&env, &order)?;
+                let peso_amount = order
+                    .amount
+                    .checked_mul(effective)
+                    .ok_or(VaultError::ArithmeticOverflow)?
+                    / RATE_SCALE;
+                let vault = env.current_contract_address();
+                let swapped = peso_amount > 0
+                    && matches!(
+                        pesos(&env, &config).try_transfer_from(&vault, &config.fx_partner, &vault, &peso_amount),
+                        Ok(Ok(()))
+                    );
+                if swapped {
+                    token(&env, &config).transfer(&vault, &config.fx_partner, &order.amount);
+                    Some((rate, effective, peso_amount))
+                } else if !past_deadline {
+                    return Err(VaultError::PartnerLiquidityUnavailable);
+                } else {
+                    None
+                }
+            }
+            None => None,
+        };
+
+        let status = match outcome {
+            Some((rate, effective, peso_amount)) => {
+                let allocations = allocate(&env, &order, peso_amount)?;
                 order.status = OrderStatus::Settled;
                 order.settled_rate = rate;
                 order.effective_rate = effective;
+                order.peso_amount = peso_amount;
                 save_order(&env, &order);
                 OrderSettled {
                     order_id,
                     rate,
                     effective_rate: effective,
+                    peso_amount,
                     allocations,
                     attestation_hash: order.attestation_hash.clone(),
                 }
@@ -803,18 +843,18 @@ fn validate_splits(env: &Env, splits: &Vec<Split>) -> Result<(), VaultError> {
     Ok(())
 }
 
-/// Credits each split's share to its jar. Shares round down; the last split
-/// receives the remainder, so the allocations always sum to `order.amount`.
-fn allocate(env: &Env, order: &Order) -> Result<Vec<Allocation>, VaultError> {
+/// Credits each split's share of `total` (pesos) to its jar. Shares round
+/// down; the last split receives the remainder, so the allocations always
+/// sum to `total`.
+fn allocate(env: &Env, order: &Order, total: i128) -> Result<Vec<Allocation>, VaultError> {
     let mut allocations = Vec::new(env);
-    let mut remaining = order.amount;
+    let mut remaining = total;
     let last = order.splits.len() - 1;
     for (index, split) in order.splits.iter().enumerate() {
         let share = if index as u32 == last {
             remaining
         } else {
-            order
-                .amount
+            total
                 .checked_mul(i128::from(split.bps))
                 .ok_or(VaultError::ArithmeticOverflow)?
                 / BPS_DENOMINATOR
@@ -844,6 +884,10 @@ fn ensure_not_frozen(config: &VaultConfig) -> Result<(), VaultError> {
 
 fn token<'a>(env: &'a Env, config: &VaultConfig) -> TokenClient<'a> {
     TokenClient::new(env, &config.token)
+}
+
+fn pesos<'a>(env: &'a Env, config: &VaultConfig) -> TokenClient<'a> {
+    TokenClient::new(env, &config.peso_token)
 }
 
 fn load_config(env: &Env) -> VaultConfig {

@@ -94,7 +94,7 @@ function Sidebar() {
           )
         )}
         {config?.tokenMode === "test" && (
-          <p className="leading-relaxed">Funds are TUSDC, a RateJar Testnet token — not Circle USDC.</p>
+          <p className="leading-relaxed">Funds are TUSDC, a RateJar Testnet token (not Circle USDC). Jars hold TPHP, a test peso token from a simulated cash-out partner.</p>
         )}
       </div>
     </aside>

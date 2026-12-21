@@ -28,8 +28,9 @@ export const JAR_PRESETS: JarPreset[] = [
   { kind: "Other", tier: "Everyday", weight: 8, blurb: "Anything else" },
 ];
 
-/** Emergency fast-lane cap per 30 days, in USDC: about ₱2,000 a month. */
-export const DEFAULT_FAST_LANE_USDC = 34;
+/** Emergency fast-lane cap per 30 days: ₱2,000 (jars hold pesos; a pre-peso vault's jars hold USDC, so $34). */
+export const DEFAULT_FAST_LANE_PHP = 2_000;
+const LEGACY_FAST_LANE_USDC = 34;
 
 /** Scales weights to whole percentages summing exactly to 100. */
 export function normalizeSplits(weights: number[]): number[] {
@@ -51,8 +52,9 @@ export function normalizeSplits(weights: number[]): number[] {
 export const KINDS: JarKind[] = ["Groceries", "Tuition", "Utilities", "Emergency", "Rent", "Savings", "Medical", "Other"];
 export const TIERS: TrustTier[] = ["Locked", "Everyday", "Emergency"];
 
-export function fastLaneUnits(tier: TrustTier): string {
-  return tier === "Emergency" ? (BigInt(DEFAULT_FAST_LANE_USDC) * UNIT).toString() : "0";
+export function fastLaneUnits(tier: TrustTier, peso = true): string {
+  if (tier !== "Emergency") return "0";
+  return (BigInt(peso ? DEFAULT_FAST_LANE_PHP : LEGACY_FAST_LANE_USDC) * UNIT).toString();
 }
 
 // The split chosen at setup seeds the padala form's default allocation.

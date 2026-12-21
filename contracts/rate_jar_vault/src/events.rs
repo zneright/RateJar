@@ -51,6 +51,8 @@ pub struct OrderSettled {
     pub order_id: u64,
     pub rate: i128,
     pub effective_rate: i128,
+    /// Pesos locked into the jars (USDC amount x effective rate).
+    pub peso_amount: i128,
     pub allocations: Vec<Allocation>,
     /// SHA-256 of the off-chain Travel-Rule attestation for this payout.
     pub attestation_hash: BytesN<32>,

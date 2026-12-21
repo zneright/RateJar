@@ -5,7 +5,10 @@
 
 import { api, ApiError, errorText, type Jar, type Order, type VaultState } from "./api";
 import { encryptForJar, encryptNote, sha256Text } from "./crypto";
-import { applySpread, formatRate, formatUsdc, RATE_SCALE, UNIT } from "./format";
+import { applySpread, formatFixed, formatRate, formatUsdc, UNIT } from "./format";
+
+/** Jars hold pesos (TPHP), locked at the settlement rate. */
+const peso = (units: bigint | string) => `₱${formatFixed(units)}`;
 import { jarLabel } from "./jars";
 import { normalizeSplits } from "./jarPlanner";
 import { verifyReceipt } from "./receiptVerify";
@@ -129,7 +132,7 @@ async function ensureBalance(ctx: ProofContext, jar: Jar, needed: bigint) {
   const have = BigInt(jar.balance);
   if (have >= needed) return;
   const top = needed - have + UNIT; // a little extra
-  await tx(ctx, `Top up ${jarLabel(jar.kind)} with ${formatUsdc(top)} USDC so the test can run`, "owner", "deposit_to_jar", {
+  await tx(ctx, `Top up ${jarLabel(jar.kind)} with ${peso(top)} so the test can run`, "owner", "deposit_to_jar", {
     jarId: jar.id,
     amount: top.toString(),
   });
@@ -171,12 +174,18 @@ export async function proofTargetHit(ctx: ProofContext): Promise<ProofResult> {
       label: `Settled at ₱${formatRate(order.settledRate, 2)} (₱${formatRate(order.effectiveRate, 2)} after 1% fee)`,
       status: "ok",
     });
+    const locked = BigInt(order.pesoAmount ?? "0");
+    ctx.push({
+      label: `Rate locked: ${formatUsdc(order.amount)} USDC became ${peso(locked)} for the family`,
+      status: locked > 0n ? "ok" : "failed",
+      detail: "The FX partner paid the pesos and took the USDC in the same transaction.",
+    });
     const parts = order.splits.map((s) => {
       const jar = state.jars.find((j) => j.id === s.jarId);
-      const share = (BigInt(order.amount) * BigInt(s.bps)) / 10_000n;
-      return `${jar ? jarLabel(jar.kind) : `Jar ${s.jarId}`} ${jar ? jar.address.slice(0, 6) + "…" + jar.address.slice(-4) : ""} +${formatUsdc(share)}`;
+      const share = (locked * BigInt(s.bps)) / 10_000n;
+      return `${jar ? jarLabel(jar.kind) : `Jar ${s.jarId}`} ${jar ? jar.address.slice(0, 6) + "…" + jar.address.slice(-4) : ""} +${peso(share)}`;
     });
-    ctx.push({ label: "Split into the W… jar addresses", status: "ok", detail: parts.join(" · ") });
+    ctx.push({ label: "Split into the W… jar addresses, in pesos", status: "ok", detail: parts.join(" · ") });
     ctx.push({ label: "Travel-Rule attestation SHA-256 stored with the order", status: "ok", detail: order.attestationHash ?? "—" });
     return { passed: true };
   } finally {
@@ -264,12 +273,12 @@ export async function proofOverCap(ctx: ProofContext): Promise<ProofResult> {
   const fresh30 = Date.now() / 1000 - emergency.fastLaneWindowStart < 30 * 86_400;
   const left = cap - (fresh30 ? BigInt(emergency.fastLaneUsed) : 0n);
   const amount = left + 5n * UNIT;
-  ctx.push({ label: `Emergency limit: ${formatUsdc(cap)} USDC per 30 days, ${formatUsdc(left)} left`, status: "info" });
+  ctx.push({ label: `Emergency limit: ${peso(cap)} per 30 days, ${peso(left)} left`, status: "info" });
   await ensureBalance(ctx, emergency, amount);
 
   const note = await encryptNote(emergency.id, "Judge Playground: over-limit test (simulated request)");
   await api.putNote(note.ciphertext, note.hash);
-  const req = await tx(ctx, `Family asks to move ${formatUsdc(amount)} USDC out of ${jarLabel(emergency.kind)}`, "family", "request_override", {
+  const req = await tx(ctx, `Family asks to move ${peso(amount)} out of ${jarLabel(emergency.kind)}`, "family", "request_override", {
     sourceJarId: emergency.id,
     targetJarId: other.id,
     amount: amount.toString(),
@@ -340,10 +349,9 @@ export async function proofOverride(ctx: ProofContext): Promise<ProofResult> {
   const source = state.jars.find((j) => j.tier === "Emergency") ?? state.jars[0];
   const target = state.jars.find((j) => j.kind === "Utilities" && j.id !== source?.id) ?? state.jars.find((j) => j.id !== source?.id);
   if (!source || !target) throw new Error("Needs at least two jars.");
-  const rate = liveRate(state);
-  const cent = UNIT / 100n;
-  const amount = ((BigInt(OVERRIDE_PHP) * RATE_SCALE * UNIT) / rate / cent) * cent;
-  ctx.push({ label: `₱${OVERRIDE_PHP.toLocaleString()} at ₱${formatRate(rate, 2)} = ${formatUsdc(amount)} USDC`, status: "info" });
+  // Jars hold pesos, so the bill amount moves as-is: no conversion.
+  const amount = BigInt(OVERRIDE_PHP) * UNIT;
+  ctx.push({ label: `Bill: ${peso(amount)}, paid from the jar's pesos`, status: "info" });
 
   const snapshot = JSON.stringify(state.jars.map((j) => [j.id, j.kind, j.tier, j.recipient, j.fastLaneCap]));
   const pendingSplits = JSON.stringify(state.orders.filter((o) => o.status === "Pending").map((o) => [o.id, o.splits]));
@@ -365,7 +373,7 @@ export async function proofOverride(ctx: ProofContext): Promise<ProofResult> {
 
   const note = await encryptNote(source.id, "Electricity bill is due this week. Please move it once from the Emergency jar.");
   await api.putNote(note.ciphertext, note.hash);
-  const req = await tx(ctx, `Family asks: ${jarLabel(source.kind)} → ${jarLabel(target.kind)}, ${formatUsdc(amount)} USDC`, "family", "request_override", {
+  const req = await tx(ctx, `Family asks: ${jarLabel(source.kind)} → ${jarLabel(target.kind)}, ${peso(amount)}`, "family", "request_override", {
     sourceJarId: source.id,
     targetJarId: target.id,
     amount: amount.toString(),
@@ -392,9 +400,9 @@ export async function proofOverride(ctx: ProofContext): Promise<ProofResult> {
   const tgtAfter = BigInt(state.jars.find((j) => j.id === target.id)!.balance);
   const moved = srcBefore - srcAfter === amount && tgtAfter - tgtBefore === amount;
   ctx.push({
-    label: moved ? `Moved exactly ${formatUsdc(amount)} USDC, once` : "Balances did not move as expected",
+    label: moved ? `Moved exactly ${peso(amount)}, once` : "Balances did not move as expected",
     status: moved ? "ok" : "failed",
-    detail: `${jarLabel(source.kind)} ${formatUsdc(srcBefore)} → ${formatUsdc(srcAfter)} · ${jarLabel(target.kind)} ${formatUsdc(tgtBefore)} → ${formatUsdc(tgtAfter)}`,
+    detail: `${jarLabel(source.kind)} ${peso(srcBefore)} → ${peso(srcAfter)} · ${jarLabel(target.kind)} ${peso(tgtBefore)} → ${peso(tgtAfter)}`,
   });
   const untouched =
     snapshot === JSON.stringify(state.jars.map((j) => [j.id, j.kind, j.tier, j.recipient, j.fastLaneCap])) &&

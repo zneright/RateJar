@@ -97,7 +97,7 @@ export function MerchantUpload({ token }: { token: string }) {
               <input type="file" accept="image/*,application/pdf" capture="environment" className="sr-only" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
             </label>
             <label className="block">
-              <span className="label">Invoice amount (USDC, optional)</span>
+              <span className="label">Invoice amount (₱, optional)</span>
               <input className="field num" name="amount" autoComplete="off" inputMode="decimal" placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} />
             </label>
             {error && <p className="rounded-lg border border-blocked/30 bg-blocked/10 p-3 text-[13px] text-blocked">{error}</p>}

@@ -4,7 +4,7 @@
 
 import { Check } from "lucide-react";
 import { useState } from "react";
-import { jarLabel } from "../lib/jars";
+import { jarLabel, jarMoney } from "../lib/jars";
 import { fastLaneUnits, JAR_PRESETS, normalizeSplits, saveDefaultSplit, type JarKind, type TrustTier } from "../lib/jarPlanner";
 import { useApp } from "../lib/store";
 import { api, errorText } from "../lib/api";
@@ -59,7 +59,7 @@ export function JarSetup({ onDone }: { onDone?: () => void }) {
     const createdSplit: Record<number, number> = {};
     for (const [i, plan] of plans.entries()) {
       setProgress(`Making ${jarLabel(plan.kind)} (${i + 1} of ${plans.length})…`);
-      const result = await act("create_jar", { kind: plan.kind, tier: plan.tier, fastLaneCap: fastLaneUnits(plan.tier) }, `${jarLabel(plan.kind)} jar made`);
+      const result = await act("create_jar", { kind: plan.kind, tier: plan.tier, fastLaneCap: fastLaneUnits(plan.tier, jarMoney(state).peso) }, `${jarLabel(plan.kind)} jar made`);
       if (!result) {
         await fileNewJars(before);
         setProgress(null);

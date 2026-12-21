@@ -2,7 +2,7 @@
 
 **A target-rate *padala* (remittance) vault on Stellar Protocol 30 Testnet.**
 
-An overseas Filipino worker locks USDC and picks the peso rate they want. When a fail-closed, multi-source USD/PHP oracle guard confirms that rate, anyone can trigger the order, and the money splits on-chain into the family's budget jars (Groceries, Tuition, Utilities, Emergency), each with its own CAP-84 `W...` address. Family members get encrypted receipts and one-time override requests, and every transfer carries a Travel-Rule attestation hash. No personal data ever goes on-chain.
+An overseas Filipino worker locks USDC and picks the peso rate they want. When a fail-closed, multi-source USD/PHP oracle guard confirms that rate, anyone can trigger the order. In that same transaction the dollars are swapped for pesos at the checked rate, so **the rate is locked**: the family's budget jars (Groceries, Tuition, Utilities, Emergency), each with its own CAP-84 `W...` address, hold pesos, and a claim next week pays the same pesos even if the peso moves. Family members get encrypted receipts and one-time override requests, and every transfer carries a Travel-Rule attestation hash. No personal data ever goes on-chain.
 
 Every person has their own account. The OFW sender, each family member and each co-signer log in on their own phone (passkey wallet or a one-tap Testnet account) and sign their own actions. Each OFW household gets its **own vault contract**, deployed when they sign up, and can turn on a **CAP-87 post-quantum lock**: an ML-DSA-65 key that must also sign before anyone changes who a jar pays out to.
 
@@ -14,10 +14,11 @@ Built for **Stellar Hacks: Full Orbit** (Protocol 30 "Bell"). Everything runs on
 
 | Contract | ID |
 |---|---|
-| `rate_jar_vault` | [`CBSXYEMQ35LA2ZQEIWXGMZBWK5ZGFND6NVMX5ZVCBPBJDV2PJPZSNY4U`](https://stellar.expert/explorer/testnet/contract/CBSXYEMQ35LA2ZQEIWXGMZBWK5ZGFND6NVMX5ZVCBPBJDV2PJPZSNY4U) |
+| `rate_jar_vault` (peso jars) | [`CBQSLV76PKPIJYPFX3IXTRW3F5N526GIRVMVBMCVFLYX2AIO6XMVLDXR`](https://stellar.expert/explorer/testnet/contract/CBQSLV76PKPIJYPFX3IXTRW3F5N526GIRVMVBMCVFLYX2AIO6XMVLDXR) |
 | `oracle_guard` | [`CADGF5ZOJKNOW7J56V7WREHPJZATVUXA37S3STPZOFSLVBTCYOHZYZSS`](https://stellar.expert/explorer/testnet/contract/CADGF5ZOJKNOW7J56V7WREHPJZATVUXA37S3STPZOFSLVBTCYOHZYZSS) |
 | TUSDC test token (SAC, clearly labeled test asset) | [`CCZMHHEBP62Q22M74VAXW7OPLPOAMKM7W4FI3ADEXASPCWIHP4TODVP3`](https://stellar.expert/explorer/testnet/contract/CCZMHHEBP62Q22M74VAXW7OPLPOAMKM7W4FI3ADEXASPCWIHP4TODVP3) |
-| `rate_jar_vault` WASM for new households (adds the post-quantum lock) | `f5773ae8608cbda3decbb8412d915c14137f3dd643ccf5530a62154cf343ef6d`, [upload tx](https://stellar.expert/explorer/testnet/tx/04833f7e8b0bf0776993f658afa95c3da979095899c3144f8a307dc436600003) |
+| TPHP test peso token (SAC, what jars hold) | [`CADRUDTNYSAJKX62OPM55WWEQSYPDJ5OAYTB2V6AJOHFMFNXZ262B3UL`](https://stellar.expert/explorer/testnet/contract/CADRUDTNYSAJKX62OPM55WWEQSYPDJ5OAYTB2V6AJOHFMFNXZ262B3UL) |
+| `rate_jar_vault` WASM for new households (peso jars + post-quantum lock) | `a5136421ed2ef086d32f96a9330e041be4ced8af72e00ccf55d512853258ac0f`, [upload tx](https://stellar.expert/explorer/testnet/tx/1601da46828a5d916b189dcdd081eb8e4dba6040d2c24e218a5ae3f563eee623) |
 | `pq_guardian` WASM (CAP-87, ML-DSA-65) | `5d2a4cdb150e0c3d22c401062e47e7b40d659dd86aea50444b74744d56534609`, [upload tx](https://stellar.expert/explorer/testnet/tx/7a9ab6a02ffb71b5589b12aa64fda39cdb361c16e24d6a152d2fcddb67e969f8) |
 | Reflector Testnet Fiat (registered source) | [`CCSSOHTBL3LEWUCBBEB5NJFC2OKFRC74OWEIJIZLRJBGAAU4VMU5NV4W`](https://stellar.expert/explorer/testnet/contract/CCSSOHTBL3LEWUCBBEB5NJFC2OKFRC74OWEIJIZLRJBGAAU4VMU5NV4W) |
 
@@ -204,6 +205,7 @@ Registry build verification (SEP-58) is still a work in progress, so a published
 ## Honest disclosures
 
 - **Testnet only, test tokens only.** The live deployment uses **TUSDC**, a test asset issued by the deploy script and labeled as such. `TOKEN_MODE=circle` switches to Circle Testnet USDC. Nothing here moves real money.
+- **Peso jars and the FX partner are simulated.** Jars hold **TPHP**, a test peso token from the same test issuer (there is no PHP stablecoin on Stellar Testnet). The cash-out / FX partner that pays the pesos at settlement is the server's keeper account: it holds a TPHP float (topped up from the test issuer) and grants each vault an allowance, renewed weekly. The swap itself is real and on-chain: `trigger_order` pulls `amount × effective rate` TPHP from the partner (`transfer_from`) and pays it the USDC in the same transaction, at the oracle-validated rate; if the partner can't pay, the order stays pending (`PartnerLiquidityUnavailable`, #33) and refunds at its deadline. A real deployment would use a licensed partner's peso liquidity (and a regulated PHP stablecoin or an anchor payout). Vaults deployed before peso jars still hold USDC and are shown as such.
 - **Oracle sources.** Reflector Testnet does not publish PHP yet, so the USD/PHP median comes from **two Ed25519-signed relays run by this project's server**, fed by two independent public FX APIs (frankfurter.app / ECB reference rates, and open.er-api.com). Reflector stays registered and counts automatically if it adds PHP. A production version needs independently operated relays.
 - **Simulated triggers.** The ₱95 glitch, the forced ₱64.55 target price, the paused (stale) feed and the one-byte receipt tamper are demo controls. They only work with `ENABLE_DEMO_CONTROLS=true` and are badged **Simulated** in the UI. The bills and invoices the proofs upload are generated test documents.
 - **Demo Testnet Keys.** In the shared demo family only, the server signs as the OFW sender, family member and co-signers using Testnet identities from the local Stellar CLI keystore. In your own household, every action is signed by your own account.

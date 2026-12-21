@@ -16,6 +16,11 @@
 # Environment:
 #   TOKEN_MODE=circle  (default) Circle Testnet USDC; fund via https://faucet.circle.com
 #   TOKEN_MODE=test    Issue a clearly labeled "TUSDC" test asset and mint it to the demo accounts
+#
+# Jars hold TPHP, a test peso token from the test issuer. The keeper account
+# doubles as the simulated FX / cash-out partner: it holds TPHP and lets each
+# vault draw pesos at settlement (allowance), receiving the USDC in return.
+#
 #   JARS=none          Leave the vault without jars (the family creates them in the app);
 #                      default JARS=demo creates Groceries, Tuition, Utilities, Emergency
 set -euo pipefail
@@ -168,6 +173,29 @@ for id in $DEPLOYER $FAMILY $COSIGNER_A $COSIGNER_B $KEEPER; do
 done
 info "trustlines ready for owner, family, co-signers and keeper"
 
+# Test peso token (always from the test issuer: there is no PHP stablecoin on Testnet).
+ensure_identity $TEST_ISSUER
+PESO_ASSET="TPHP:$(stellar keys public-key $TEST_ISSUER)"
+PESO_ID=$(stellar contract id asset --network "$NETWORK" --asset "$PESO_ASSET")
+if ! view "$PESO_ID" decimals >/dev/null 2>&1; then
+  info "deploying the Stellar Asset Contract for $PESO_ASSET"
+  stellar contract asset deploy --network "$NETWORK" --source-account "$DEPLOYER" --asset "$PESO_ASSET" >/dev/null
+fi
+for id in $DEPLOYER $FAMILY $COSIGNER_A $COSIGNER_B $KEEPER; do
+  stellar tx new change-trust --network "$NETWORK" --source-account "$id" --line "$PESO_ASSET" >/dev/null
+done
+info "TPHP (RateJar test peso)  $PESO_ID"
+peso_balance=$(view "$PESO_ID" balance --id "$KEEPER_G" | tr -d '"')
+if (( peso_balance < 10000000000000 )); then # < 1,000,000 TPHP
+  invoke "$PESO_ID" $TEST_ISSUER mint --to "$KEEPER_G" --amount 100000000000000 >/dev/null
+  info "minted 10,000,000 TPHP to the FX partner (keeper)"
+fi
+owner_pesos=$(view "$PESO_ID" balance --id "$DEPLOYER_G" | tr -d '"')
+if (( owner_pesos < 10000000000 )); then # < 1,000 TPHP (direct jar deposits in the demo and proofs)
+  invoke "$PESO_ID" $TEST_ISSUER mint --to "$DEPLOYER_G" --amount 1000000000000 >/dev/null
+  info "minted 100,000 TPHP to the demo owner"
+fi
+
 if [[ "$TOKEN_MODE" == "test" ]]; then
   balance=$(view "$TOKEN_ID" balance --id "$DEPLOYER_G" | tr -d '"')
   if (( balance < 1000000000 )); then # < 100 TUSDC
@@ -209,25 +237,33 @@ log "rate_jar_vault"
 existing_vault=$(state_get rate_jar_vault)
 if [[ $FRESH -eq 0 && -n "$existing_vault" ]]; then
   vault_config=$(view "$existing_vault" config 2>/dev/null || true)
-  if [[ "$vault_config" != *"$TOKEN_ID"* || "$vault_config" != *"$GUARD_ID"* ]]; then
+  if [[ "$vault_config" != *"$TOKEN_ID"* || "$vault_config" != *"$GUARD_ID"* || "$vault_config" != *"$PESO_ID"* ]]; then
     info "rate_jar_vault: $existing_vault uses a different token or guard; deploying a new instance"
     state_set rate_jar_vault ""
   fi
 fi
 VAULT_ID=$(deploy_if_needed rate_jar_vault "$WASM_DIR/rate_jar_vault.wasm" \
-  --owner "$DEPLOYER_G" --token "$TOKEN_ID" --oracle_guard "$GUARD_ID" --receipt_recorder "$KEEPER_G")
+  --owner "$DEPLOYER_G" --token "$TOKEN_ID" --peso_token "$PESO_ID" --fx_partner "$KEEPER_G" \
+  --oracle_guard "$GUARD_ID" --receipt_recorder "$KEEPER_G")
 info "rate_jar_vault  $VAULT_ID"
+
+# The FX partner lets the vault draw pesos at settlement (the server renews
+# this for every household vault too).
+ledger=$(node scripts/lib/latest-ledger.mjs)
+invoke "$PESO_ID" $KEEPER approve --from "$KEEPER_G" --spender "$VAULT_ID" \
+  --amount 100000000000000 --live_until_ledger $((ledger + 500000)) >/dev/null
+info "FX partner allowance set for the vault"
 
 # JARS=demo (default) creates the four demo jars the smoke test uses.
 # JARS=none leaves the vault empty so the family sets up its own jars in the app.
 if [[ "${JARS:-demo}" == "none" ]]; then
   info "JARS=none: no jars created; set them up from Family Jars in the app"
 elif [[ "$(view "$VAULT_ID" jars)" == "[]" ]]; then
-  # Emergency fast lane: 34 USDC per 30 days (about PHP 2,000).
+  # Emergency fast lane: PHP 2,000 per 30 days (jars hold pesos).
   invoke "$VAULT_ID" $DEPLOYER create_jar --kind Groceries --tier Everyday --recipient "$FAMILY_G" --fast_lane_cap 0 >/dev/null
   invoke "$VAULT_ID" $DEPLOYER create_jar --kind Tuition --tier Locked --recipient "$FAMILY_G" --fast_lane_cap 0 >/dev/null
   invoke "$VAULT_ID" $DEPLOYER create_jar --kind Utilities --tier Everyday --recipient "$FAMILY_G" --fast_lane_cap 0 >/dev/null
-  invoke "$VAULT_ID" $DEPLOYER create_jar --kind Emergency --tier Emergency --recipient "$FAMILY_G" --fast_lane_cap 340000000 >/dev/null
+  invoke "$VAULT_ID" $DEPLOYER create_jar --kind Emergency --tier Emergency --recipient "$FAMILY_G" --fast_lane_cap 20000000000 >/dev/null
   info "created jars 1-4: Groceries, Tuition, Utilities, Emergency"
 fi
 
@@ -257,6 +293,9 @@ node scripts/lib/write-state.mjs "$STATE_FILE" \
   token_mode="$TOKEN_MODE" \
   token="$TOKEN_ID" \
   token_asset="$ASSET" \
+  peso_token="$PESO_ID" \
+  peso_asset="$PESO_ASSET" \
+  fx_partner="$KEEPER_G" \
   oracle_guard="$GUARD_ID" \
   rate_jar_vault="$VAULT_ID" \
   reflector_fiat="$REFLECTOR_FIAT" \

@@ -13,6 +13,7 @@ import { db, nowSeconds } from "./db.js";
 import { errorLabel } from "./errorDecoder.js";
 import { runRelayCycle } from "./oracleRelay.js";
 import { tryLoadKeypair } from "./signers.js";
+import { ensurePesoAllowance, ensurePesoFloat } from "./fxPartner.js";
 
 export interface KeeperEvent {
   kind: "trigger_order" | "expire_override";
@@ -124,8 +125,10 @@ export async function runKeeperCycle(): Promise<KeeperEvent[]> {
   running = true;
   try {
     const events: KeeperEvent[] = [];
+    await ensurePesoFloat().catch((error) => console.warn(`[fx] peso float top-up failed: ${String(error).slice(0, 160)}`));
     for (const vault of allVaults()) {
       try {
+        await ensurePesoAllowance(vault);
         events.push(...(await sweepOrders(vault)), ...(await sweepOverrides(vault)));
       } catch (error) {
         console.warn(`[keeper] ${vault.slice(0, 6)}… skipped: ${String(error).slice(0, 160)}`);

@@ -421,7 +421,9 @@ function Footer() {
         <div className="space-y-2 text-cell text-fg-3">
           <p>
             Stellar Testnet only. Balances are test money with no real value
-            {config?.tokenMode === "test" ? ": TUSDC is a RateJar test token, not Circle USDC." : "."}
+            {config?.tokenMode === "test" ? ": TUSDC is a RateJar test token, not Circle USDC." : "."} Jars hold TPHP, a
+            RateJar test peso token: at settlement a simulated cash-out partner swaps the dollars for pesos at the
+            locked rate.
           </p>
           <p>The second FX relay, the demo price spikes and the merchant invoices are simulated for Testnet, and they are labelled where they appear.</p>
           <p>Only hashes, jar numbers and amounts go on-chain. Names and receipts never do.</p>

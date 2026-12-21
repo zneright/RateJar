@@ -16,6 +16,9 @@ dotenv.config({ path: resolve(repoRoot, ".env"), quiet: true });
 interface DeploymentState {
   token?: string;
   token_asset?: string;
+  peso_token?: string;
+  peso_asset?: string;
+  fx_partner?: string;
   rate_jar_vault_wasm?: string;
   household_vault_wasm?: string;
   pq_guardian_wasm?: string;
@@ -58,7 +61,13 @@ export const config = {
     oracleGuard: env("ORACLE_GUARD_CONTRACT_ID", deployment.oracle_guard ?? ""),
     vault: env("RATE_JAR_VAULT_CONTRACT_ID", deployment.rate_jar_vault ?? ""),
     token: env("USDC_SAC_CONTRACT_ID", deployment.token ?? ""),
+    /** TPHP test peso token: what jars hold once an order settles. */
+    pesoToken: env("PESO_SAC_CONTRACT_ID", deployment.peso_token ?? ""),
   },
+  /** "CODE:ISSUER" of the peso token (a G... account must trust it to claim). */
+  pesoAsset: deployment.peso_asset ?? "",
+  /** Simulated FX partner (the keeper account) that pays pesos at settlement. */
+  fxPartner: deployment.fx_partner ?? "",
   tokenMode: deployment.token_mode ?? "circle",
   /** "CODE:ISSUER" of the token (TUSDC in test mode). */
   tokenAsset: deployment.token_asset ?? "",

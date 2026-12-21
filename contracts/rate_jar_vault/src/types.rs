@@ -38,6 +38,8 @@ pub enum VaultError {
     ArithmeticOverflow = 30,
     OracleUnavailable = 31,
     InvalidConfig = 32,
+    /// The FX partner could not deliver the pesos (allowance or balance).
+    PartnerLiquidityUnavailable = 33,
 }
 
 /// Who may approve a one-time override out of a jar.
@@ -130,6 +132,8 @@ pub struct Order {
     /// Mid-market and effective rates at settlement (0 until settled).
     pub settled_rate: i128,
     pub effective_rate: i128,
+    /// Pesos credited to the jars at settlement (0 until settled).
+    pub peso_amount: i128,
 }
 
 #[contracttype]
@@ -196,8 +200,14 @@ pub struct OverrideRequest {
 pub struct VaultConfig {
     /// The OFW sender: creates jars and orders, approves overrides.
     pub owner: Address,
-    /// Testnet USDC (SAC) or another SEP-41 token.
+    /// Testnet USDC (SAC) or another SEP-41 token: what orders escrow.
     pub token: Address,
+    /// Peso token (SEP-41) that jars hold once an order settles.
+    pub peso_token: Address,
+    /// Cash-out / FX partner: at settlement it receives the USDC and pays
+    /// the pesos at the oracle-validated effective rate, from an allowance
+    /// it has granted this vault.
+    pub fx_partner: Address,
     pub oracle_guard: Address,
     /// Server account allowed to record merchant receipts from scoped
     /// single-use upload links.

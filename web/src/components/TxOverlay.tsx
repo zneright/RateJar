@@ -4,8 +4,7 @@
 
 import { ArrowUpRight, Check, Fingerprint, KeyRound, Send, Sparkles } from "lucide-react";
 import { lazy, Suspense, useEffect, type ReactNode } from "react";
-import { formatUsdc } from "../lib/format";
-import { jarLabel } from "../lib/jars";
+import { jarLabel, jarMoney } from "../lib/jars";
 import { useApp, type TxProgress } from "../lib/store";
 import { BrandMark } from "./BrandMark";
 import { JarVessel } from "./JarVessel";
@@ -67,9 +66,9 @@ export function TxOverlay() {
 
   const isClaim = tx.method === "claim_from_jar";
   const jar = isClaim ? state?.jars.find((j) => j.id === Number(tx.args?.jarId)) : undefined;
-  const amount = typeof tx.args?.amount === "string" ? formatUsdc(BigInt(tx.args.amount)) : null;
+  const amount = typeof tx.args?.amount === "string" ? jarMoney(state).format(tx.args.amount) : null;
   const subtitle = isClaim && done
-    ? `${amount ?? ""} USDC out of ${jar ? jarLabel(jar.kind) : "the jar"}. Ready to cash out or spend.`
+    ? `${amount ?? "Money"} out of ${jar ? jarLabel(jar.kind) : "the jar"}, at the rate locked when it was sent.`
     : done
       ? "Recorded on the Stellar Testnet ledger."
       : tx.stage === "sign" && tx.passkey

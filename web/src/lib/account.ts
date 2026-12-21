@@ -149,20 +149,21 @@ export async function signEntry(account: SavedAccount, entry: string, validUntil
   return signEntryWithPasskey(entry, validUntil, account.address);
 }
 
-/** A quick account must trust the test token before it can hold any. */
-export async function addTrustline(account: SavedAccount, asset: string, rpcUrl: string, passphrase: string): Promise<string> {
+/** A quick account must trust the test tokens (TUSDC, TPHP) before it can hold any. One transaction. */
+export async function addTrustline(account: SavedAccount, assets: string[], rpcUrl: string, passphrase: string): Promise<string> {
   if (account.kind !== "local") throw new Error("Passkey wallets hold the token without a trustline");
   const { Asset, BASE_FEE, Keypair, Operation, TransactionBuilder, rpc } = await sdk();
-  const [code, issuer] = asset.split(":");
   const server = new rpc.Server(rpcUrl);
   const source = await server.getAccount(account.address);
-  const tx = new TransactionBuilder(source, { fee: BASE_FEE, networkPassphrase: passphrase })
-    .addOperation(Operation.changeTrust({ asset: new Asset(code!, issuer!) }))
-    .setTimeout(60)
-    .build();
+  const builder = new TransactionBuilder(source, { fee: BASE_FEE, networkPassphrase: passphrase });
+  for (const asset of assets) {
+    const [code, issuer] = asset.split(":");
+    builder.addOperation(Operation.changeTrust({ asset: new Asset(code!, issuer!) }));
+  }
+  const tx = builder.setTimeout(60).build();
   tx.sign(Keypair.fromSecret(account.secret!));
   const sent = await server.sendTransaction(tx);
-  if (sent.status === "ERROR") throw new Error("Could not add the TUSDC trustline");
+  if (sent.status === "ERROR") throw new Error("Could not add the test token trustlines");
   const final = await server.pollTransaction(sent.hash, { attempts: 30 });
   if (final.status !== rpc.Api.GetTransactionStatus.SUCCESS) throw new Error("Trustline transaction failed");
   return sent.hash;

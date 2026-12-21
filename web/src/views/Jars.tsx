@@ -10,10 +10,11 @@ import { PageHeader } from "../components/Shell";
 import { Address, Button, Card, DemoKeyBadge, EmptyState, Field, Modal, Pill, Skeleton } from "../components/ui";
 import { api, errorText, type Category, type Jar } from "../lib/api";
 import { createLinkKey } from "../lib/crypto";
-import { formatTime, formatUsdc, parseAmount } from "../lib/format";
-import { CATEGORIES, CATEGORY_LABEL, defaultCategory, jarLabel, TIER_HELP, TIER_TONE } from "../lib/jars";
+import { formatTime, parseAmount } from "../lib/format";
+import { CATEGORIES, CATEGORY_LABEL, defaultCategory, jarLabel, jarMoney, TIER_HELP, TIER_TONE } from "../lib/jars";
 import { useApp } from "../lib/store";
 import { fundAccount } from "../lib/fund";
+import { addTrustline } from "../lib/account";
 import { explorer, loadWallet } from "../lib/explorer";
 
 // ----- Merchant QR -----------------------------------------------------------
@@ -87,7 +88,8 @@ function MerchantQrModal({ jar, onClose }: { jar: Jar; onClose: () => void }) {
 // ----- Jar card --------------------------------------------------------------
 
 function JarCard({ jar, share, level }: { jar: Jar; share: number; level: number }) {
-  const { role, act, wallet, state, config, notify, refresh, mode, account, members, nameOf, balance, reloadMe, trackTx } = useApp();
+  const { role, act, wallet, state, config, notify, refresh, mode, account, members, nameOf, pesoBalance, reloadMe, trackTx } = useApp();
+  const money = jarMoney(state);
   const [amount, setAmount] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [qrOpen, setQrOpen] = useState(false);
@@ -123,7 +125,7 @@ function JarCard({ jar, share, level }: { jar: Jar; share: number; level: number
       try {
         const hash = await (await loadWallet()).claimWithPasskey(state!.vault.id, jar.id, units!);
         trackTx({ ...base, stage: "done", result: { hash, url: explorer.tx(hash) } });
-        notify({ tone: "verified", title: `Claimed ${amount} USDC with passkey (fee sponsored)`, href: explorer.tx(hash), detail: hash });
+        notify({ tone: "verified", title: `Claimed ${money.format(units!)} with passkey (fee sponsored)`, href: explorer.tx(hash), detail: hash });
         await refresh(true);
       } catch (error) {
         trackTx(null);
@@ -148,7 +150,7 @@ function JarCard({ jar, share, level }: { jar: Jar; share: number; level: number
             </Pill>
           </div>
           <p className="num mt-3 text-kpi">
-            {formatUsdc(jar.balance)} <span className="text-cell font-normal text-fg-3">USDC</span>
+            {money.format(jar.balance)}
           </p>
         </div>
       </header>
@@ -174,7 +176,7 @@ function JarCard({ jar, share, level }: { jar: Jar; share: number; level: number
           <div>
             <div className="mb-1.5 flex justify-between text-xs">
               <span className="text-fg-2">Emergency limit, last 30 days</span>
-              <span className="num text-fg-2">{formatUsdc(usedNow)} / {formatUsdc(cap)} USDC</span>
+              <span className="num text-fg-2">{money.format(usedNow)} / {money.format(cap)}</span>
             </div>
             <div className="h-1.5 overflow-hidden rounded-full bg-elevated">
               <div className={`h-full rounded-full ${pct >= 90 ? "bg-blocked" : pct >= 60 ? "bg-pending" : "bg-verified"}`} style={{ width: `${Math.min(pct, 100)}%` }} />
@@ -185,9 +187,9 @@ function JarCard({ jar, share, level }: { jar: Jar; share: number; level: number
       </div>
 
       <footer className="space-y-3 border-t border-line p-6">
-        {iAmRecipient && role !== "ofw" && balance === null && account && config && (
+        {iAmRecipient && role !== "ofw" && money.peso && pesoBalance === null && account?.kind === "local" && config && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-pending/30 bg-pending/5 px-4 py-3">
-            <p className="text-cell text-fg-2">This jar pays out to you. Set up your wallet once (free) so it can receive TUSDC.</p>
+            <p className="text-cell text-fg-2">This jar pays out to you. Set up your wallet once (free) so it can receive pesos.</p>
             <Button
               size="sm"
               variant="action"
@@ -196,9 +198,10 @@ function JarCard({ jar, share, level }: { jar: Jar; share: number; level: number
               onClick={() =>
                 run("setup", async () => {
                   try {
-                    // Setup activates the account and its TUSDC trustline; the server
-                    // confirms it with a $1 Testnet top-up (simulated, no real value).
+                    // Activates the account and its TUSDC + TPHP trustlines (the peso
+                    // token jars pay out in), confirmed with a $1 Testnet top-up.
                     await fundAccount(account, config, 1);
+                    if (config.pesoAsset) await addTrustline(account, [config.pesoAsset], config.rpcUrl, config.networkPassphrase);
                     notify({ tone: "verified", title: "Wallet ready", detail: "This jar can now pay out to you." });
                     await reloadMe();
                   } catch (error) {
@@ -213,7 +216,7 @@ function JarCard({ jar, share, level }: { jar: Jar; share: number; level: number
         )}
         {(own ? iAmRecipient : role === "family") && (
           <div className="flex gap-2">
-            <input className="field" inputMode="decimal" placeholder="Amount (USDC)" value={amount} onChange={(e) => setAmount(e.target.value)} aria-label={`Amount for ${jarLabel(jar.kind)}`} />
+            <input className="field" inputMode="decimal" placeholder={`Amount (${money.fieldLabel})`} value={amount} onChange={(e) => setAmount(e.target.value)} aria-label={`Amount for ${jarLabel(jar.kind)}`} />
             {role === "family" && passkeyRecipient && (
               <Button variant="action" busy={busy === "passkey"} disabled={!units || busy !== null} onClick={claimPasskey}>
                 <Fingerprint className="size-4" /> Claim
@@ -224,7 +227,7 @@ function JarCard({ jar, share, level }: { jar: Jar; share: number; level: number
                 variant="action"
                 busy={busy === "claim"}
                 disabled={!units || busy !== null || !canSign}
-                onClick={() => run("claim", () => act("claim_from_jar", { jarId: jar.id, amount: units!.toString() }, `Claimed ${amount} USDC from ${jarLabel(jar.kind)}`))}
+                onClick={() => run("claim", () => act("claim_from_jar", { jarId: jar.id, amount: units!.toString() }, `Claimed ${money.format(units!)} from ${jarLabel(jar.kind)}`))}
               >
                 Claim
               </Button>
@@ -297,6 +300,8 @@ function shareOf(jar: Jar, jars: Jar[]): number {
 
 /** All jars standing on one shelf: the household budget at a glance. */
 function JarShelf({ jars }: { jars: Jar[] }) {
+  const { state } = useApp();
+  const money = jarMoney(state);
   const total = jars.reduce((sum, j) => sum + BigInt(j.balance), 0n);
   return (
     <section className="card overflow-hidden" aria-label="Jar shelf">
@@ -307,8 +312,7 @@ function JarShelf({ jars }: { jars: Jar[] }) {
         </div>
         <p className="text-right">
           <span className="text-label text-fg-3">In jars </span>
-          <span className="num text-card-title">{formatUsdc(total)}</span>
-          <span className="text-label text-fg-3"> USDC</span>
+          <span className="num text-card-title">{money.format(total)}</span>
         </p>
       </header>
       {/* One column per jar: vessel, its piece of shelf board, then its label.
@@ -321,14 +325,14 @@ function JarShelf({ jars }: { jars: Jar[] }) {
               key={jar.id}
               href={`#jar-${jar.id}`}
               className="group flex flex-col items-center text-center"
-              aria-label={`${jarLabel(jar.kind)}: ${formatUsdc(jar.balance)} USDC, ${Math.round(share * 100)}% of the vault`}
+              aria-label={`${jarLabel(jar.kind)}: ${money.format(jar.balance)}, ${Math.round(share * 100)}% of the vault`}
             >
               <span className="w-full max-w-[84px] px-1.5 transition-transform duration-200 group-hover:-translate-y-1 motion-reduce:transition-none">
                 <JarVessel fill={levelOf(jar, jars)} tier={jar.tier} fluid />
               </span>
               <span className="h-2 w-full border-t border-line-hover bg-elevated" />
               <span className="mt-3 text-label text-fg group-hover:underline">{jarLabel(jar.kind)}</span>
-              <span className="num text-cell text-fg-2">{formatUsdc(jar.balance)}</span>
+              <span className="num text-cell text-fg-2">{money.format(jar.balance)}</span>
               <span className={`text-caption ${jar.tier === "Locked" ? "text-blocked" : jar.tier === "Emergency" ? "text-pending" : "text-fg-3"}`}>{jar.tier}</span>
             </a>
           );

@@ -4,8 +4,8 @@ import { PageHeader } from "../components/Shell";
 import { Button, Card, DemoKeyBadge, EmptyState, Field, Modal, Pill, RoleNote, Skeleton, TxLink, type Tone } from "../components/ui";
 import { api, errorText, type Category, type ReceiptMeta } from "../lib/api";
 import { claimLinkKey, decrypt, dropLinkKey, encryptForJar, hasKey, pendingLinkTokens, sha256Hex, shredKey, type FileHeader } from "../lib/crypto";
-import { formatTime, formatUsdc, parseAmount, shortHash } from "../lib/format";
-import { CATEGORIES, CATEGORY_LABEL, defaultCategory, jarName } from "../lib/jars";
+import { formatTime, parseAmount, shortHash } from "../lib/format";
+import { CATEGORIES, CATEGORY_LABEL, defaultCategory, jarMoney, jarName } from "../lib/jars";
 import { JarGlyph } from "../components/JarVessel";
 import { verifyReceipt, type Verification } from "../lib/receiptVerify";
 import { useApp } from "../lib/store";
@@ -88,7 +88,7 @@ function UploadForm({ replaces, onDone }: { replaces?: ReceiptMeta; onDone: () =
             {CATEGORIES.map((c) => <option key={c} value={c}>{CATEGORY_LABEL[c]}</option>)}
           </select>
         </Field>
-        <Field label="Amount hint (USDC)">
+        <Field label={`Amount hint (${jarMoney(state).fieldLabel})`}>
           <input className="field" inputMode="decimal" placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} />
         </Field>
       </div>
@@ -213,7 +213,7 @@ function ReceiptRow({ receipt, revisionOf, onPreview, onRevise, onShred, version
         </div>
         <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-fg-3">
           <span className="mono" title={receipt.hash}>sha256 {shortHash(receipt.hash)}</span>
-          <span className="num">{formatUsdc(receipt.amount_hint)} USDC</span>
+          <span className="num">{jarMoney(state).format(receipt.amount_hint)}</span>
           <span className="num">{formatTime(receipt.created_at)}</span>
           {revisionOf && <span>revises <span className="mono">{shortHash(revisionOf.hash, 6)}</span></span>}
           {receipt.onchain_tx && <TxLink hash={receipt.onchain_tx} href={explorer.tx(receipt.onchain_tx)} label="record tx" />}

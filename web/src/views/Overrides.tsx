@@ -4,8 +4,8 @@ import { PageHeader } from "../components/Shell";
 import { Button, Card, DemoKeyBadge, EmptyState, Field, Modal, Pill, RoleNote, Skeleton, type Tone } from "../components/ui";
 import { api, errorText, type Jar, type OverrideRequest, type SigningRequest } from "../lib/api";
 import { decrypt, encryptForJar, encryptNote } from "../lib/crypto";
-import { formatCountdown, formatTime, formatUsdc, parseAmount } from "../lib/format";
-import { defaultCategory, jarLabel, jarName } from "../lib/jars";
+import { formatCountdown, formatTime, parseAmount } from "../lib/format";
+import { defaultCategory, jarLabel, jarMoney, jarName } from "../lib/jars";
 import { JarGlyph, JarVessel } from "../components/JarVessel";
 import { useApp, useNow } from "../lib/store";
 
@@ -20,6 +20,7 @@ const STATUS_TONE: Record<OverrideRequest["status"], Tone> = {
 
 function RequestForm() {
   const { state, act, notify, config, canSign } = useApp();
+  const money = jarMoney(state);
   const jars = state?.jars ?? [];
   const [source, setSource] = useState(jars.find((j) => j.tier === "Emergency")?.id ?? jars[0]?.id ?? 1);
   const [target, setTarget] = useState(jars.find((j) => j.kind === "Utilities")?.id ?? jars[1]?.id ?? 2);
@@ -70,7 +71,7 @@ function RequestForm() {
       const done = await act(
         "request_override",
         { sourceJarId: source, targetJarId: target, amount: units.toString(), noteHash: encryptedNote.hash, billReceiptHash: billHash },
-        `Override requested: ${amount} USDC ${jarName(jars, source)} → ${jarName(jars, target)}`,
+        `Override requested: ${money.format(parseAmount(amount) ?? 0n)} ${jarName(jars, source)} → ${jarName(jars, target)}`,
       );
       if (done) {
         setAmount("");
@@ -99,7 +100,7 @@ function RequestForm() {
           </select>
         </Field>
       </div>
-      <Field label="Amount (USDC)" hint={sourceJar && `Available ${formatUsdc(sourceJar.balance)} USDC`}>
+      <Field label={`Amount (${money.fieldLabel})`} hint={sourceJar && `Available ${money.format(sourceJar.balance)}`}>
         <input className="field" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
       </Field>
       {sourceJar && targetJar && source !== target && <PourPreview from={sourceJar} to={targetJar} amount={units ?? 0n} />}
@@ -192,6 +193,8 @@ function DetailModal({ request, onClose }: { request: OverrideRequest; onClose: 
 
 /** Shows the one-time move as liquid leaving one jar and landing in another. */
 function PourPreview({ from, to, amount }: { from: Jar; to: Jar; amount: bigint }) {
+  const { state } = useApp();
+  const money = jarMoney(state);
   const fromBefore = BigInt(from.balance);
   const moved = amount > fromBefore ? fromBefore : amount;
   const fromAfter = fromBefore - moved;
@@ -205,7 +208,7 @@ function PourPreview({ from, to, amount }: { from: Jar; to: Jar; amount: bigint 
       <JarVessel fill={level(after)} tier={jar.tier} width={56} />
       <span className="mt-2 text-label text-fg">{jarLabel(jar.kind)}</span>
       <span className="num text-cell text-fg-3">
-        {formatUsdc(before)} → <span className="text-fg">{formatUsdc(after)}</span>
+        {money.format(before)} → <span className="text-fg">{money.format(after)}</span>
       </span>
     </div>
   );
@@ -214,14 +217,14 @@ function PourPreview({ from, to, amount }: { from: Jar; to: Jar; amount: bigint 
       <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
         {side(from, fromBefore, fromAfter)}
         <div className="flex flex-col items-center gap-1 text-fg-3">
-          <span className={`num text-label ${short ? "text-blocked" : "text-amber"}`}>{formatUsdc(moved)}</span>
+          <span className={`num text-label ${short ? "text-blocked" : "text-amber"}`}>{money.format(moved)}</span>
           <ArrowRight className="size-4" />
           <span className="text-caption">once</span>
         </div>
         {side(to, toBefore, toAfter)}
       </div>
       <p className={`mt-3 text-center text-caption ${short ? "text-blocked" : "text-fg-3"}`}>
-        {short ? `Only ${formatUsdc(fromBefore)} USDC is in ${jarLabel(from.kind)}.` : "A one-time move. Monthly splits and limits stay as they are."}
+        {short ? `Only ${money.format(fromBefore)} is in ${jarLabel(from.kind)}.` : "A one-time move. Monthly splits and limits stay as they are."}
       </p>
     </div>
   );
@@ -248,7 +251,7 @@ function QueueRow({ request }: { request: OverrideRequest }) {
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span className="num text-fg-3">#{request.id}</span>
-          <span className="num font-medium">{formatUsdc(request.amount)} USDC</span>
+          <span className="num font-medium">{jarMoney(state).format(request.amount)}</span>
           <span className="inline-flex items-center gap-1.5 text-fg-2">
             <JarGlyph size={14} tier={state?.jars.find((j) => j.id === request.sourceJarId)?.tier} />
             {jarName(state?.jars, request.sourceJarId)}

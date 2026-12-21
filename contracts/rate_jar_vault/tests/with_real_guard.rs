@@ -66,11 +66,28 @@ fn spike_is_blocked_then_target_hit_settles() {
 
     let sac = env.register_stellar_asset_contract_v2(Address::generate(&env));
     StellarAssetClient::new(&env, &sac.address()).mint(&owner, &(1_000 * USDC));
+    // FX partner with pesos, letting the vault draw them at settlement.
+    let peso_sac = env.register_stellar_asset_contract_v2(Address::generate(&env));
+    let partner = Address::generate(&env);
+    StellarAssetClient::new(&env, &peso_sac.address()).mint(&partner, &(1_000_000 * USDC));
     let vault_id = env.register(
         RateJarVault,
-        (owner.clone(), sac.address(), guard_id, Address::generate(&env)),
+        (
+            owner.clone(),
+            sac.address(),
+            peso_sac.address(),
+            partner.clone(),
+            guard_id,
+            Address::generate(&env),
+        ),
     );
     let vault = RateJarVaultClient::new(&env, &vault_id);
+    soroban_sdk::token::TokenClient::new(&env, &peso_sac.address()).approve(
+        &partner,
+        &vault_id,
+        &(1_000_000 * USDC),
+        &(env.ledger().sequence() + 100_000),
+    );
     let groceries = vault.create_jar(&JarKind::Groceries, &TrustTier::Everyday, &family, &0);
     let tuition = vault.create_jar(&JarKind::Tuition, &TrustTier::Locked, &family, &0);
 
@@ -104,7 +121,9 @@ fn spike_is_blocked_then_target_hit_settles() {
     push(&env, &guard, &relay_b, php(6460), NOW + 1);
     assert_eq!(vault.trigger_order(&order_id), OrderStatus::Settled);
     assert_eq!(vault.order(&order_id).settled_rate, php(6455));
-    assert_eq!(vault.jar(&groceries).balance, 60 * USDC);
-    assert_eq!(vault.jar(&tuition).balance, 40 * USDC);
+    // $100 at ₱63.9045 effective = ₱6,390.45, split 60/40 in pesos.
+    assert_eq!(vault.order(&order_id).peso_amount, 63_904_500_000);
+    assert_eq!(vault.jar(&groceries).balance, 38_342_700_000);
+    assert_eq!(vault.jar(&tuition).balance, 25_561_800_000);
     assert_eq!(guard.last_accepted().unwrap().rate, php(6455));
 }

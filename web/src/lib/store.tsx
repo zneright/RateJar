@@ -87,6 +87,8 @@ interface AppContextValue {
   household: Household | null;
   /** My TUSDC balance (stroops as a string), when it can be read. */
   balance: string | null;
+  /** My TPHP (peso) balance; null when a G... account has no TPHP trustline yet. */
+  pesoBalance: string | null;
   /** People in the current household (empty in the demo). */
   members: Member[];
   reloadMembers: () => Promise<void>;
@@ -156,6 +158,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   });
   const [profile, setProfile] = useState<Account | null>(null);
   const [balance, setBalance] = useState<string | null>(null);
+  const [pesoBalance, setPesoBalance] = useState<string | null>(null);
   const [members, setMembers] = useState<Member[]>([]);
   const [households, setHouseholds] = useState<Household[]>([]);
   const [householdId, setHouseholdId] = useState<string | null>(() => localStorage.getItem(HOUSEHOLD_KEY));
@@ -229,6 +232,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setProfile(me.account);
       setHouseholds(me.households);
       setBalance(me.balance);
+      setPesoBalance(me.pesoBalance);
       // Keep the name on the saved-accounts list in step with the profile.
       if (me.account?.name && me.account.name !== a.name) upsertAccount({ ...a, name: me.account.name });
     } catch (error) {
@@ -456,6 +460,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       households,
       household,
       balance,
+      pesoBalance,
       members,
       reloadMembers,
       nameOf,
@@ -494,6 +499,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       households,
       household,
       balance,
+      pesoBalance,
       members,
       reloadMembers,
       nameOf,

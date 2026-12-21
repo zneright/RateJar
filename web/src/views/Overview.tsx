@@ -242,7 +242,12 @@ function OrdersTable() {
             <p className="text-cell text-fg-2">
               {order.status === "Settled" ? (
                 <>
-                  Sent at <span className="num">₱{formatRate(order.settledRate, 2)}</span>, family got <span className="num">₱{formatRate(order.effectiveRate, 2)}</span> per $1
+                  Locked at <span className="num">₱{formatRate(order.effectiveRate, 2)}</span> per $1 after the fee
+                  {order.pesoAmount && (
+                    <>
+                      : family got <span className="num font-medium text-fg">₱{formatFixed(order.pesoAmount)}</span>
+                    </>
+                  )}
                 </>
               ) : (
                 timeLeft(order)
@@ -258,7 +263,7 @@ function OrdersTable() {
         <table className="w-full min-w-[760px] text-left text-cell">
           <thead className="text-label text-fg-3">
             <tr className="border-b border-line">
-              {["Order", "Amount", "Send at", "Status", "Time", "Sent / after fee", "Proof", ""].map((h) => (
+              {["Order", "Amount", "Send at", "Status", "Time", "Locked rate / family got", "Proof", ""].map((h) => (
                 <th key={h} className="px-4 py-3 font-medium whitespace-nowrap first:pl-6 last:pr-6">{h}</th>
               ))}
             </tr>
@@ -272,7 +277,14 @@ function OrdersTable() {
                 <td className="px-4 py-3.5 whitespace-nowrap"><Pill tone={STATUS_TONE[order.status]} dot>{STATUS_TEXT[order.status]}</Pill></td>
                 <td className="px-4 py-3.5 whitespace-nowrap text-fg-2">{timeLeft(order)}</td>
                 <td className="num px-4 py-3.5 whitespace-nowrap">
-                  {order.status === "Settled" ? `₱${formatRate(order.settledRate, 2)} / ₱${formatRate(order.effectiveRate, 2)}` : <span className="text-fg-3">—</span>}
+                  {order.status === "Settled" ? (
+                    <span title={`Market ₱${formatRate(order.settledRate, 2)}, after the partner fee ₱${formatRate(order.effectiveRate, 2)}`}>
+                      ₱{formatRate(order.effectiveRate, 2)}
+                      {order.pesoAmount && <span className="text-fg"> · ₱{formatFixed(order.pesoAmount)}</span>}
+                    </span>
+                  ) : (
+                    <span className="text-fg-3">—</span>
+                  )}
                 </td>
                 <td className="px-4 py-3.5 whitespace-nowrap">
                   {order.attestationHash ? <span className="mono text-fg-3" title={`Travel-Rule attestation SHA-256: ${order.attestationHash}`}>{order.attestationHash.slice(0, 10)}…</span> : "—"}

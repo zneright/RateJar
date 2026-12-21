@@ -170,6 +170,7 @@ export function createApp() {
       explorerBase: config.explorerBase,
       tokenMode: config.tokenMode,
       tokenAsset: config.tokenAsset || null,
+      pesoAsset: config.pesoAsset || null,
       householdsEnabled: Boolean(config.vaultWasmHash),
       maxFamilies: MAX_FAMILIES_PER_VAULT,
       demoControls: config.enableDemoControls,
@@ -177,6 +178,7 @@ export function createApp() {
         oracleGuard: oracleGuard && { id: oracleGuard, url: contractUrl(oracleGuard) },
         vault: vault && { id: vault, url: contractUrl(vault) },
         token: token && { id: token, url: contractUrl(token) },
+        pesoToken: config.contracts.pesoToken ? { id: config.contracts.pesoToken, url: contractUrl(config.contracts.pesoToken) } : null,
       },
       jarAddresses: vault ? [1, 2, 3, 4].map((id) => ({ jarId: id, address: jarAddress(vault, id) })) : [],
     });
@@ -432,10 +434,10 @@ export function createApp() {
     const address = res.locals.address as string;
     // Token balance is read live from the token contract; null when it can't be read
     // (e.g. a quick account with no TUSDC trustline yet).
-    const balance = config.contracts.token
-      ? await query<bigint>(config.contracts.token, "balance", { id: address }).then(String, () => null)
-      : null;
-    res.json({ account: getAccount(address), households: householdsFor(address), balance });
+    const read = (token: string) => (token ? query<bigint>(token, "balance", { id: address }).then(String, () => null) : null);
+    // pesoBalance is null for a G... account with no TPHP trustline yet (it can't receive claims).
+    const [balance, pesoBalance] = await Promise.all([read(config.contracts.token), read(config.contracts.pesoToken)]);
+    res.json({ account: getAccount(address), households: householdsFor(address), balance, pesoBalance });
   });
 
   app.patch("/api/me", requireSession, (req, res) => {

@@ -64,6 +64,7 @@ const VAULT: Table = {
   30: ["ArithmeticOverflow", "The numbers are too large."],
   31: ["OracleUnavailable", "The oracle guard could not be reached."],
   32: ["InvalidConfig", "Invalid jar configuration."],
+  33: ["PartnerLiquidityUnavailable", "The cash-out partner could not deliver the pesos right now; RateJar will retry."],
 };
 
 const GUARD: Table = {

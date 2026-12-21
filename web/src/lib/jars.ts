@@ -1,3 +1,4 @@
+import { formatFixed } from "./format";
 import type { Category, Jar } from "./api";
 import type { Tone } from "../components/ui";
 
@@ -47,4 +48,21 @@ export function defaultCategory(kind: string): Category {
 export function jarName(jars: Jar[] | undefined, id: number): string {
   const jar = jars?.find((j) => j.id === id);
   return jar ? jarLabel(jar.kind) : `Jar ${id}`;
+}
+
+/**
+ * Jars hold pesos (TPHP) at the rate locked when an order settled. A vault
+ * from before peso jars still holds USDC, so read the unit from its config.
+ */
+export function jarMoney(state: { vault: { pesoToken: string | null } } | null | undefined) {
+  const peso = state ? Boolean(state.vault.pesoToken) : true;
+  return {
+    peso,
+    /** "₱1,234.50" or "12.50 USDC" */
+    format: (units: bigint | string) => (peso ? `₱${formatFixed(units)}` : `${formatFixed(units)} USDC`),
+    /** Just the number, for places that print the unit apart. */
+    number: (units: bigint | string) => formatFixed(units),
+    unit: peso ? "₱" : "USDC",
+    fieldLabel: peso ? "pesos, ₱" : "USDC",
+  };
 }

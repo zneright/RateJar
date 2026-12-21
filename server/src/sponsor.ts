@@ -27,6 +27,7 @@ import { config } from "./config.js";
 import { db, nowSeconds } from "./db.js";
 import { loadKeypair } from "./signers.js";
 import { invalidateSnapshot } from "./vaultState.js";
+import { ensurePesoAllowance, fxPartnerAddress } from "./fxPartner.js";
 
 export class SponsorError extends Error {
   constructor(
@@ -394,15 +395,29 @@ async function deployGuardianNow(vaultId: string, publicKey: Buffer): Promise<{ 
 }
 
 /** Deploys a new rate_jar_vault for a household; the sponsor pays, the owner needs no signature. */
-export function deployVault(owner: string) {
-  return withSponsor(() => deployVaultNow(owner));
+export async function deployVault(owner: string) {
+  const deployed = await withSponsor(() => deployVaultNow(owner));
+  // Let the new vault draw pesos from the FX partner at settlement.
+  await ensurePesoAllowance(deployed.vaultId, true).catch((error) =>
+    console.warn(`[fx] allowance for ${deployed.vaultId.slice(0, 6)}… failed; the keeper retries: ${String(error).slice(0, 160)}`),
+  );
+  return deployed;
 }
 
 async function deployVaultNow(owner: string): Promise<{ vaultId: string; hash: string }> {
   if (!config.vaultWasmHash) throw new SponsorError("No vault WASM hash configured (run the deploy script)", 503);
   const key = sponsor();
+  const fxPartner = fxPartnerAddress();
+  if (!config.contracts.pesoToken || !fxPartner) throw new SponsorError("No peso token configured (run the deploy script)", 503);
   const tx = await contract.Client.deploy(
-    { owner, token: config.contracts.token, oracle_guard: config.contracts.oracleGuard, receipt_recorder: key.publicKey() },
+    {
+      owner,
+      token: config.contracts.token,
+      peso_token: config.contracts.pesoToken,
+      fx_partner: fxPartner,
+      oracle_guard: config.contracts.oracleGuard,
+      receipt_recorder: key.publicKey(),
+    },
     {
       wasmHash: config.vaultWasmHash,
       rpcUrl: config.rpcUrl,

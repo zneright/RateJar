@@ -27,6 +27,7 @@ export function knownContracts(): KnownContracts {
   if (config.contracts.vault) known[config.contracts.vault] = "rate_jar_vault";
   if (config.contracts.oracleGuard) known[config.contracts.oracleGuard] = "oracle_guard";
   if (config.contracts.token) known[config.contracts.token] = "token";
+  if (config.contracts.pesoToken) known[config.contracts.pesoToken] = "token";
   // Every household vault runs the same rate_jar_vault code.
   for (const row of db.prepare("SELECT vault_id FROM households").all() as { vault_id: string }[]) {
     known[row.vault_id] = "rate_jar_vault";

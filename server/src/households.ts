@@ -268,9 +268,10 @@ export async function ensureAccount(address: string): Promise<boolean> {
 }
 
 /**
- * Funds a new account: Friendbot XLM for a G... account, then 100 TUSDC
- * minted by the test issuer. A G... account needs a trustline first, which
- * only its owner can sign; the response says so and the browser adds it.
+ * Funds a new account: Friendbot XLM for a G... account, then test TUSDC
+ * minted by the test issuer. A G... account needs trustlines first (TUSDC,
+ * and TPHP to claim pesos from jars), which only its owner can sign; the
+ * response says so and the browser adds them.
  */
 /** Testnet top-up ("Add money"): 1 to 500 test dollars per request. */
 export async function fund(address: string, amount: unknown = 100) {
@@ -295,7 +296,9 @@ export async function fund(address: string, amount: unknown = 100) {
   } catch (error) {
     const text = error instanceof ChainError ? `${error.decoded.name} ${error.decoded.message}` : String(error);
     if (isAccount && /trustline|TrustlineMissing|#13/i.test(text)) {
-      return { friendbot, needsTrustline: true, asset: config.tokenAsset };
+      // Trust both test tokens at once: dollars to send, pesos to claim from jars.
+      const assets = [config.tokenAsset, config.pesoAsset].filter(Boolean);
+      return { friendbot, needsTrustline: true, asset: config.tokenAsset, assets };
     }
     throw error;
   }

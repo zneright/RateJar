@@ -34,6 +34,8 @@ interface RawOrder {
   created_ts: bigint;
   settled_rate: bigint;
   effective_rate: bigint;
+  /** Absent on vaults from before peso jars. */
+  peso_amount?: bigint;
 }
 
 interface RawOverride {
@@ -82,6 +84,7 @@ function mapOrder(order: RawOrder) {
     createdTs: Number(order.created_ts),
     settledRate: order.settled_rate.toString(),
     effectiveRate: order.effective_rate.toString(),
+    pesoAmount: order.peso_amount !== undefined ? order.peso_amount.toString() : null,
   };
 }
 
@@ -111,7 +114,7 @@ async function range<T>(count: number, load: (id: bigint) => Promise<T>, limit =
 async function loadSnapshot(vault: string) {
   const guard = config.contracts.oracleGuard;
   const [vaultConfig, jars, cosigners, orderCount, overrideCount, lastAccepted, pqGuardian] = await Promise.all([
-    query<{ owner: string; token: string; frozen: boolean; receipt_recorder: string }>(vault, "config"),
+    query<{ owner: string; token: string; peso_token?: string; frozen: boolean; receipt_recorder: string }>(vault, "config"),
     query<RawJar[]>(vault, "jars"),
     query<string[]>(vault, "cosigners"),
     query<bigint>(vault, "order_count"),
@@ -137,6 +140,8 @@ async function loadSnapshot(vault: string) {
       id: vault,
       owner: vaultConfig.owner,
       token: vaultConfig.token,
+      /** Jars hold this peso token; null on a vault from before peso jars (jars hold USDC). */
+      pesoToken: vaultConfig.peso_token ?? null,
       frozen: vaultConfig.frozen,
       receiptRecorder: vaultConfig.receipt_recorder,
     },

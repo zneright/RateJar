@@ -52,6 +52,7 @@ impl MockGuard {
 const NOW: u64 = 1_800_000_000;
 const HOUR: u64 = 3_600;
 const USDC: i128 = 10_000_000; // 7 decimals
+const PESO: i128 = 10_000_000; // 7 decimals
 
 fn php(centavos: i128) -> i128 {
     centavos * 100_000 // ₱64.55 -> php(6455) = 645_500_000
@@ -70,6 +71,8 @@ struct T<'a> {
     vault: RateJarVaultClient<'a>,
     guard: MockGuardClient<'a>,
     usdc: soroban_sdk::token::TokenClient<'a>,
+    peso: soroban_sdk::token::TokenClient<'a>,
+    partner: Address,
     owner: Address,
     family: Address,
     cosigner_a: Address,
@@ -94,6 +97,15 @@ fn setup() -> T<'static> {
     StellarAssetClient::new(&env, &sac.address()).mint(&owner, &(10_000 * USDC));
     let usdc = soroban_sdk::token::TokenClient::new(&env, &sac.address());
 
+    // Peso token; the FX partner holds plenty and the owner a little (for
+    // direct jar deposits).
+    let peso_issuer = Address::generate(&env);
+    let peso_sac = env.register_stellar_asset_contract_v2(peso_issuer);
+    let partner = Address::generate(&env);
+    StellarAssetClient::new(&env, &peso_sac.address()).mint(&partner, &(10_000_000 * PESO));
+    StellarAssetClient::new(&env, &peso_sac.address()).mint(&owner, &(10_000 * PESO));
+    let peso = soroban_sdk::token::TokenClient::new(&env, &peso_sac.address());
+
     let guard_id = env.register(MockGuard, ());
     let guard = MockGuardClient::new(&env, &guard_id);
     guard.set_rate(&php(5850));
@@ -103,11 +115,15 @@ fn setup() -> T<'static> {
         (
             owner.clone(),
             sac.address(),
+            peso_sac.address(),
+            partner.clone(),
             guard_id.clone(),
             recorder.clone(),
         ),
     );
     let vault = RateJarVaultClient::new(&env, &vault_id);
+    let expires = env.ledger().sequence() + 100_000;
+    peso.approve(&partner, &vault_id, &(10_000_000 * PESO), &expires);
 
     let groceries = vault.create_jar(&JarKind::Groceries, &TrustTier::Everyday, &family, &0);
     let tuition = vault.create_jar(&JarKind::Tuition, &TrustTier::Locked, &family, &0);
@@ -127,6 +143,8 @@ fn setup() -> T<'static> {
         vault,
         guard,
         usdc,
+        peso,
+        partner,
         owner,
         family,
         cosigner_a,
@@ -212,10 +230,49 @@ fn target_hit_settles_and_splits_into_jars() {
     // ₱64.55 less 1% spread = ₱63.9045
     assert_eq!(order.effective_rate, 639_045_000);
     assert_eq!(order.attestation_hash, hash(&t.env, 0xA7));
-    assert_eq!(t.jar_balance(t.jars.groceries), 80 * USDC);
-    assert_eq!(t.jar_balance(t.jars.tuition), 60 * USDC);
-    assert_eq!(t.jar_balance(t.jars.utilities), 40 * USDC);
-    assert_eq!(t.jar_balance(t.jars.emergency), 20 * USDC);
+    // The rate is locked: $200 x ₱63.9045 = ₱12,780.90, in pesos.
+    assert_eq!(order.peso_amount, 127_809 * PESO / 10);
+    assert_eq!(t.jar_balance(t.jars.groceries), 51_123_600_000); // 40%
+    assert_eq!(t.jar_balance(t.jars.tuition), 38_342_700_000); // 30%
+    assert_eq!(t.jar_balance(t.jars.utilities), 25_561_800_000); // 20%
+    assert_eq!(t.jar_balance(t.jars.emergency), 12_780_900_000); // remainder
+    assert_eq!(t.peso.balance(&t.vault_id), order.peso_amount);
+    // The partner got the dollars; the vault keeps none.
+    assert_eq!(t.usdc.balance(&t.vault_id), 0);
+    assert_eq!(t.usdc.balance(&t.partner), 200 * USDC);
+}
+
+#[test]
+fn claim_pays_the_locked_pesos_whatever_the_rate_does_later() {
+    let t = setup();
+    let id = t.order(DeadlineFallback::Refund);
+    t.guard.set_rate(&php(6455));
+    t.vault.trigger_order(&id);
+    let groceries = t.jar_balance(t.jars.groceries);
+    // The peso crashes afterwards: the jar still holds the same pesos.
+    t.guard.set_rate(&php(5000));
+    t.vault.claim_from_jar(&t.jars.groceries, &groceries);
+    assert_eq!(t.peso.balance(&t.family), 51_123_600_000);
+}
+
+#[test]
+fn partner_without_liquidity_keeps_order_pending_then_refunds() {
+    let t = setup();
+    let id = t.order(DeadlineFallback::Refund);
+    t.peso.approve(&t.partner, &t.vault_id, &0, &(t.env.ledger().sequence() + 10));
+    t.guard.set_rate(&php(6455));
+    assert_eq!(
+        t.vault.try_trigger_order(&id),
+        Err(Ok(VaultError::PartnerLiquidityUnavailable))
+    );
+    assert_eq!(t.vault.order(&id).status, OrderStatus::Pending);
+    assert_eq!(t.usdc.balance(&t.vault_id), 200 * USDC);
+
+    t.past_deadline();
+    let before = t.usdc.balance(&t.owner);
+    assert_eq!(t.vault.trigger_order(&id), OrderStatus::Refunded);
+    assert_eq!(t.usdc.balance(&t.owner), before + 200 * USDC);
+    assert_eq!(t.jar_balance(t.jars.groceries), 0);
 }
 
 #[test]
@@ -243,9 +300,11 @@ fn split_never_loses_a_stroop() {
     let total = t.jar_balance(t.jars.groceries)
         + t.jar_balance(t.jars.tuition)
         + t.jar_balance(t.jars.utilities);
-    assert_eq!(total, amount);
-    assert_eq!(t.jar_balance(t.jars.groceries), 333_300);
-    assert_eq!(t.jar_balance(t.jars.utilities), 333_401);
+    // 1,000,001 USDC stroops x ₱60 = 60,000,060 peso stroops, all of it split.
+    assert_eq!(total, 60_000_060);
+    assert_eq!(total, t.vault.order(&id).peso_amount);
+    assert_eq!(t.jar_balance(t.jars.groceries), 19_998_019);
+    assert_eq!(t.jar_balance(t.jars.utilities), 20_004_022);
 }
 
 #[test]
@@ -445,7 +504,7 @@ fn deposit_routes_by_muxed_jar_id() {
     t.deposit(t.jars.utilities, 25 * USDC);
     assert_eq!(t.jar_balance(t.jars.utilities), 25 * USDC);
     assert_eq!(t.jar_balance(t.jars.groceries), 0);
-    assert_eq!(t.usdc.balance(&t.vault_id), 25 * USDC);
+    assert_eq!(t.peso.balance(&t.vault_id), 25 * USDC);
 }
 
 #[test]
@@ -453,9 +512,9 @@ fn deposit_from_a_muxed_sender_charges_its_base_address() {
     let t = setup();
     let from = MuxedAddress::new(t.owner.clone(), 777);
     let jar = MuxedAddress::new(t.vault_id.clone(), t.jars.groceries);
-    let before = t.usdc.balance(&t.owner);
+    let before = t.peso.balance(&t.owner);
     t.vault.deposit_to_jar(&from, &jar, &(5 * USDC));
-    assert_eq!(t.usdc.balance(&t.owner), before - 5 * USDC);
+    assert_eq!(t.peso.balance(&t.owner), before - 5 * USDC);
     assert_eq!(t.jar_balance(t.jars.groceries), 5 * USDC);
 }
 
@@ -485,7 +544,7 @@ fn recipient_claims_from_jar() {
     let t = setup();
     t.deposit(t.jars.groceries, 30 * USDC);
     t.vault.claim_from_jar(&t.jars.groceries, &(10 * USDC));
-    assert_eq!(t.usdc.balance(&t.family), 10 * USDC);
+    assert_eq!(t.peso.balance(&t.family), 10 * USDC);
     assert_eq!(t.jar_balance(t.jars.groceries), 20 * USDC);
     assert_eq!(
         t.vault.try_claim_from_jar(&t.jars.groceries, &(21 * USDC)),
@@ -500,7 +559,7 @@ fn set_jar_recipient_redirects_claims() {
     t.deposit(t.jars.tuition, 10 * USDC);
     t.vault.set_jar_recipient(&t.jars.tuition, &new_recipient);
     t.vault.claim_from_jar(&t.jars.tuition, &(10 * USDC));
-    assert_eq!(t.usdc.balance(&new_recipient), 10 * USDC);
+    assert_eq!(t.peso.balance(&new_recipient), 10 * USDC);
 }
 
 // ----- Emergency freeze -----------------------------------------------------------
