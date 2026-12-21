@@ -1,6 +1,16 @@
-import { createApp } from "./app.js";
 import { config, contractsConfigured } from "./config.js";
-import { startBackgroundJobs } from "./keeper.js";
+import { restoreDatabase, startDatabaseBackups } from "./dbBackup.js";
+
+// On a host without a disk, bring back the last database snapshot before the
+// database (and everything that uses it) is opened.
+const restored = await restoreDatabase();
+if (restored !== "off") console.log(`[backup] database: ${restored}`);
+
+const [{ createApp }, { startBackgroundJobs }, { db }] = await Promise.all([
+  import("./app.js"),
+  import("./keeper.js"),
+  import("./db.js"),
+]);
 
 const app = createApp();
 
@@ -13,4 +23,5 @@ app.listen(config.port, () => {
     console.log("Demo controls ENABLED: simulated FX spikes, stale feed and receipt tampering are available.");
   }
   startBackgroundJobs();
+  startDatabaseBackups(db);
 });

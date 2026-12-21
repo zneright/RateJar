@@ -162,7 +162,7 @@ OFW sender ──create_order──▶ rate_jar_vault ──peek_validated_rate�
 
 ## Hosting
 
-The server can host the built web app itself, so RateJar deploys as one Docker service with a disk at `/data`. [`DEPLOY.md`](DEPLOY.md) covers Render (blueprint), Railway and plain Docker.
+RateJar runs entirely on free tiers: the web app on **Vercel** (`vercel.json` forwards `/api` to the API), the API, keeper and price relays on **Render's free plan** (`render.yaml`), SQLite snapshots and encrypted receipts in a private **Supabase Storage** bucket, and a **GitHub Actions** ping that keeps the free API awake. [`DEPLOY.md`](DEPLOY.md) has the step-by-step. A `Dockerfile` is also included for hosts with a persistent disk.
 
 **Passkey check on a phone** (after hosting, since passkeys need HTTPS):
 
@@ -209,5 +209,5 @@ Registry build verification (SEP-58) is still a work in progress, so a published
 - **Receipts.** Revisions are append-only (`replaces_hash`), in the spirit of BIR **RMC No. 98-2026** on e-invoices. Merchant invoices in the demo are simulated.
 - **US remittance excise.** The US 1% remittance excise tax (**IRC §4475**) applies to remittances paid in cash, money orders, cashier's checks and similar instruments; transfers funded from a bank account or a US-issued card are outside it. RateJar is a Testnet prototype and not tax advice.
 - **Post-quantum lock.** Only the guardian's authorization is post-quantum. The transaction envelope, the fee payer and the owner's own account still sign with Ed25519, because Protocol 30 doesn't change network-level signatures. The ML-DSA-65 seed is kept in the owner's browser `localStorage`, like a quick account, and is lost if storage is cleared. Turning the lock off needs that key too, so losing it freezes payout changes for that household. Vaults aren't upgradable: the shared demo vault and households created before 2026-12-21 can't turn the lock on (the app says so). `pq_guardian` follows the Stellar docs' ML-DSA account example and is unaudited.
-- **Hosting.** The `Dockerfile` and `render.yaml` are provided, but a hosted deployment is up to whoever runs it. A host without a persistent disk loses accounts and households on restart.
+- **Hosting.** On free tiers the API sleeps when idle (a GitHub Actions ping keeps it awake, so the first request after a gap can be slow), and the SQLite database is kept as snapshots in Supabase Storage every 30 seconds, so a hard crash can lose the last few seconds of writes. Snapshots hold the same non-personal metadata as the database; the bucket is private.
 - **Not audited.** The contracts have unit and integration tests, not a security audit.

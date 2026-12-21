@@ -1,61 +1,71 @@
-# Hosting RateJar
+# Hosting RateJar on free tiers
 
-RateJar runs as **one service**: the Express API, the keeper and price-relay loop, and the built web app, all on one HTTPS origin. Passkeys need HTTPS, and one origin means no CORS setup. The `Dockerfile` builds exactly that.
+The same split as RateSniper, all on free plans:
 
-What the host needs:
+| Piece | Host (free plan) | Why there |
+| --- | --- | --- |
+| Web app | **Vercel** | Static Vite build. `vercel.json` forwards `/api/*` to the API, so the browser sees one HTTPS origin (passkeys and sessions just work, no CORS). |
+| API, keeper, price relays | **Render** (`render.yaml`) | Needs a process that keeps running. Vercel functions can't run the keeper loop or hold SQLite. |
+| Data | **Supabase Storage** (one private bucket) | Render's free plan has no disk. The server keeps SQLite snapshots and the encrypted receipt files here and restores them on every start. |
+| Staying awake | **GitHub Actions** (`.github/workflows/keep-awake.yml`) | Render's free plan sleeps after 15 idle minutes, which would pause the keeper. This workflow pings `/api/health` every 10 minutes. |
 
-| Need | Why |
-| --- | --- |
-| A Docker web service that stays running | The keeper triggers orders and the relays post signed prices every minute. A service that sleeps when idle stops both. |
-| A persistent disk mounted at `/data` | SQLite (accounts, households, invites, signing requests) and the encrypted receipt blobs. Without one, every restart wipes them. |
-| Secret environment variables | The Testnet signing keys, read at runtime. They are never baked into the image. |
+No step needs a credit card.
 
-Contract IDs and WASM hashes come from `deployments/testnet.json`, which is in the image, so no contract settings are needed.
+## 1. Supabase: one private bucket
 
-## 1. Collect the secret values
+1. Sign in at supabase.com and click **New project** (free plan). Pick any name, region and database password.
+2. Open **Storage** and click **New bucket**. Name it `ratejar` and leave **Public bucket off**.
+3. Open **Project Settings → API keys** (called **API** in some layouts) and copy two values:
+   - the **Project URL**, like `https://abcd.supabase.co`;
+   - the **service_role** secret key, which is secret: it goes only into Render.
+
+## 2. Collect the Testnet keys
+
+On your PC, in the repo:
 
 ```powershell
 npm run deploy:env
 ```
 
-This reads the Testnet keys from your local Stellar CLI keystore into `.env.deploy`, which is gitignored. It prints only the variable names. You paste the file into your host in step 2, then delete it. Every key is a **Testnet** key that controls test money only.
+This writes `.env.deploy`, which is gitignored and holds the Testnet signing keys from your Stellar CLI keystore. It prints only the names. Delete the file after step 4.
 
-## 2a. Render (Blueprint)
+## 3. Push to GitHub
 
-1. Push the repo to GitHub.
-2. In Render, go to **New → Blueprint** and pick the repo. Render reads `render.yaml`: one Docker web service, a 1 GB disk at `/data`, and a health check on `/api/health`.
-3. When asked for the `sync: false` variables, paste the values from `.env.deploy`.
-4. When the deploy finishes, open the `https://<name>.onrender.com` URL.
+Commit and push as usual. Keep the repo **public**. GitHub Actions minutes are free and unlimited for public repos, while a private repo's 2,000 free minutes a month wouldn't cover a ping every 10 minutes.
 
-The blueprint uses the `starter` plan because Render attaches disks only to paid instances. A free instance would work for a quick look, but it sleeps after inactivity and forgets every account on restart.
+## 4. Render: the API
 
-## 2b. Railway
+1. At render.com, go to **New → Blueprint**, pick the RateJar repo, and click **Apply**. It creates `ratejar-api` on the **Free** plan.
+2. When Render asks for the values marked `sync: false`, enter:
+   - `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` from step 1;
+   - every `..._SECRET_KEY` line from `.env.deploy`.
 
-1. Create a **New Project** from your GitHub repo. Railway finds the `Dockerfile`.
-2. Add a **Volume** to the service, mounted at `/data`.
-3. Open **Variables → Raw Editor** and paste `.env.deploy`.
-4. Under **Settings → Networking**, choose **Generate Domain**.
+   You can also use the service's **Environment** tab later and add them with **Add from .env**.
+3. Wait for the first deploy (about 3–5 minutes). Then open `https://ratejar-api.onrender.com/api/health`. It should show `"contractsConfigured": true`.
 
-## 2c. Any other Docker host
+If Render gives the service a different URL (because the name was taken), change it in **two places**: the `destination` in `vercel.json`, and the URL in `.github/workflows/keep-awake.yml`. Then commit and push.
 
-```powershell
-docker build -t ratejar .
-```
-```powershell
-docker run --env-file .env.deploy -p 8787:8787 -v ratejar-data:/data ratejar
-```
+## 5. Vercel: the web app
 
-Put an HTTPS proxy (for example Caddy or the host's own TLS) in front of port 8787.
+1. At vercel.com, go to **Add New → Project** and import the RateJar repo.
+2. Leave **Root Directory** as the repo root (`./`). `vercel.json` sets the install command, the build command and the `web/dist` output, so leave the framework and command overrides empty.
+3. No environment variables are needed. Click **Deploy**.
+4. Open the `https://<project>.vercel.app` URL.
 
-## 3. Check it
+## 6. Check it
 
-- `https://<your-host>/api/health` shows `"contractsConfigured": true`.
-- On the landing page, **Explore the demo family**, then open the **Judge Playground** and run all six proofs.
-- On a phone, go to **Create my account → Passkey wallet → Create**, then use Face ID, a fingerprint or the screen lock (see the passkey checklist in the README).
+- Open `https://<project>.vercel.app/api/health`, which goes through Vercel to Render. It should show the same JSON as step 4.
+- Go to **Explore the demo family → Judge Playground → Run all 6**.
+- On your phone, open the Vercel URL and run the passkey checklist in the README.
+- In GitHub, open **Actions → keep-awake → Run workflow** once to check that it reaches the API.
 
-## Notes
+## Free-plan limits (all disclosed)
 
-- **Passkeys** are bound to the domain they were created on (the WebAuthn RP ID defaults to the page's own host). A passkey made on `localhost` won't work on the hosted URL, and one made on the hosted URL won't work on another domain. `VITE_PASSKEY_RP_ID` overrides this at build time, but leave it unset unless you serve RateJar from several subdomains.
-- **Quick test accounts and post-quantum lock keys** live in each visitor's browser storage. Clearing site data loses them. That's fine on Testnet; it's disclosed in the README.
-- **Demo controls** (simulated FX spikes, stale feed, receipt tampering) are on in the blueprint because the Judge Playground needs them. They only touch the shared demo family and are always badged as simulated.
-- `ADMIN_API_TOKEN` protects merchant-link creation, crypto-shredding and manual keeper runs. The blueprint generates one.
+- **Cold start.** If the API slept anyway, the first request takes up to about a minute. Vercel may give up first and show an error. Wait a moment and reload.
+- **Last 30 seconds of writes.** Snapshots upload every 30 seconds and once more when Render stops the service normally. A hard crash can lose the writes since the last snapshot.
+- **Free-plan rules change.** Render's free hours, Supabase's inactivity pause (the snapshots keep the project active) and GitHub's cron timing are the providers' rules. Check their current terms.
+- **Passkeys belong to a domain.** A passkey made on `localhost` won't work on the Vercel URL. Make a new one on the hosted site.
+
+## Other ways to host
+
+The `Dockerfile` runs everything (API, keeper and the built web app) as one container with a disk at `/data`. That suits any Docker host with a persistent volume, but those are usually paid.

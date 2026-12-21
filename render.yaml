@@ -1,25 +1,37 @@
-# Render Blueprint: one Docker web service with a persistent disk.
-# New > Blueprint in the Render dashboard, pick this repo, then paste the
-# secret values (see DEPLOY.md). Secrets are never stored in this file.
+# Render Blueprint, free plan: the API, keeper and price relays.
+# The web app is on Vercel (vercel.json proxies /api here). Free instances have
+# no disk and sleep after 15 idle minutes, so:
+#   * SQLite snapshots and encrypted receipts go to a private Supabase Storage bucket
+#     (DB_BACKUP / STORAGE_DRIVER), restored on every start;
+#   * .github/workflows/keep-awake.yml pings /api/health every 10 minutes.
+# Secrets are never stored in this file: paste them when Render asks (see DEPLOY.md).
 services:
   - type: web
-    name: ratejar
-    runtime: docker
-    # A persistent disk needs a paid instance; the free plan loses SQLite,
-    # accounts and receipts on every restart and sleeps (stopping the keeper).
-    plan: starter
+    name: ratejar-api
+    runtime: node
+    plan: free
+    buildCommand: npm ci --workspace server --include-workspace-root && npm run build --workspace server
+    startCommand: node server/dist/index.js
     healthCheckPath: /api/health
-    disk:
-      name: ratejar-data
-      mountPath: /data
-      sizeGB: 1
     envVars:
+      - key: NODE_VERSION
+        value: "22.14.0"
       - key: ENABLE_DEMO_CONTROLS
         value: "true"
       - key: ENABLE_KEEPER
         value: "true"
       - key: ADMIN_API_TOKEN
         generateValue: true
+      - key: DB_BACKUP
+        value: supabase
+      - key: STORAGE_DRIVER
+        value: supabase
+      - key: SUPABASE_BUCKET
+        value: ratejar
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
       - key: KEEPER_SECRET_KEY
         sync: false
       - key: RELAY_A_SECRET_KEY

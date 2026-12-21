@@ -102,6 +102,9 @@ export const config = {
     serviceRoleKey: env("SUPABASE_SERVICE_ROLE_KEY"),
     bucket: env("SUPABASE_BUCKET", "ratejar-receipts"),
   },
+  /** "supabase": keep SQLite snapshots in the (private) Supabase bucket, for hosts with no disk. */
+  dbBackup: env("DB_BACKUP", "off") as "off" | "supabase",
+  dbBackupIntervalMs: Number(env("DB_BACKUP_INTERVAL_MS", "30000")),
 } as const;
 
 export function contractsConfigured(): boolean {
