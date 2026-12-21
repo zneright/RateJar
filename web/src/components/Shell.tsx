@@ -1,7 +1,7 @@
 // Application chrome: fixed 232px sidebar (bottom nav on mobile), top bar with
-// Testnet pill, role switcher, passkey wallet chip and Judge Playground trigger.
+// Testnet pill, role switcher, account chip, Exit demo / Log out and Judge Playground trigger.
 
-import { FlaskConical, LayoutGrid, PiggyBank, Receipt, ShieldCheck, X } from "lucide-react";
+import { FlaskConical, LayoutGrid, LogOut, PiggyBank, Receipt, ShieldCheck, X } from "lucide-react";
 import { BrandLockup } from "./BrandMark";
 import type { ReactNode } from "react";
 import { formatAgo, formatRate } from "../lib/format";
@@ -10,7 +10,6 @@ import { ThemeToggle } from "../lib/theme";
 import { ROLE_LABEL, useApp, type Role } from "../lib/store";
 import { explorer } from "../lib/explorer";
 import { Pill } from "./ui";
-import { WalletChip } from "./WalletChip";
 import { AccountChip } from "./AccountChip";
 import { navigate } from "../lib/router";
 import { JudgeDrawer } from "./JudgeDrawer";
@@ -123,6 +122,35 @@ function RoleSwitcher() {
   );
 }
 
+/** Always-visible way out: "Exit demo" in the demo family, "Log out" when signed in. */
+function ExitButton() {
+  const { mode, account, leaveDemo, signOut } = useApp();
+  const demo = mode === "demo";
+  if (!demo && !account) return null;
+  const label = demo ? (account ? "Back to my family" : "Exit demo") : "Log out";
+  return (
+    <button
+      type="button"
+      onClick={async () => {
+        if (demo) {
+          leaveDemo();
+          navigate(account ? ROUTES.overview : ROUTES.landing);
+        } else {
+          await signOut();
+          navigate(ROUTES.landing);
+        }
+      }}
+      aria-label={label}
+      title={label}
+      className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line px-2.5 text-[12px] font-medium whitespace-nowrap text-fg-2 transition-colors hover:border-blocked/40 hover:bg-blocked/5 hover:text-blocked lg:h-8 xl:px-3"
+    >
+      <LogOut className="size-4 xl:size-3.5" aria-hidden />
+      <span className="sm:hidden">{demo ? "Exit" : "Log out"}</span>
+      <span className="hidden sm:inline">{label}</span>
+    </button>
+  );
+}
+
 function TopBar() {
   const { setJudgeOpen, mode } = useApp();
   return (
@@ -138,15 +166,18 @@ function TopBar() {
       <div className="ml-auto flex items-center gap-2">
         {mode === "demo" ? (
           <>
+            <span className="hidden sm:block">
+              <Pill tone="pending">Demo family</Pill>
+            </span>
             <div className="hidden lg:block">
               <RoleSwitcher />
             </div>
-            <WalletChip />
           </>
         ) : (
           <AccountChip />
         )}
         <ThemeToggle />
+        <ExitButton />
         <button
           type="button"
           onClick={() => setJudgeOpen(true)}

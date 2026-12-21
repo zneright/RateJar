@@ -252,5 +252,6 @@ Decided 2026-12-21: do the CAP-87 stretch, make the app hostable as one service,
 - [x] **Invite by email or share:** the invite dialog writes the message for the receiver (who invited them, what the role can do, three steps, expiry) and opens the sender's own email app (`mailto:`), the phone share sheet (Web Share API: Messenger, Viber, SMS…), copy link, or QR. RateJar sends no email and stores no email address.
 - [x] **Receiver setup:** `/join/:token` is a three-step checklist (make your account, your first name, join) with "Not you? Use a different account".
 - [x] **More than one family:** an OFW can own up to `MAX_HOUSEHOLDS_PER_OWNER` = 5 families (each its own sponsored vault deploy; duplicate names refused). Family switcher in the sidebar, the phone header and the account panel, with **Start another family**. A "What each role can do" explainer on the family card.
+- [x] **Always a way out:** the top bar has a visible **Log out** button when signed in and **Exit demo** (or **Back to my family**) in the demo family, on desktop and phones. The demo's separate "Passkey wallet" chip was removed (`WalletChip.tsx`); passkeys belong to real accounts, made from **Log in**.
 - [x] Server and web type-check; `npm run build` passes; created a second family, invited, and joined as a new account in the browser.
 
