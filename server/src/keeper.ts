@@ -35,8 +35,15 @@ interface OverrideView {
 }
 
 const QUIET_SKIPS = new Set(["TargetNotReached", "EffectiveRateBelowFloor"]);
-const finishedOrders = new Set<number>();
-const finishedOverrides = new Set<number>();
+// Keyed "vault:id" so each household vault keeps its own progress.
+const finishedOrders = new Set<string>();
+const finishedOverrides = new Set<string>();
+
+/** The demo vault plus every household vault. */
+export function allVaults(): string[] {
+  const rows = db.prepare("SELECT vault_id FROM households").all() as { vault_id: string }[];
+  return [...new Set([config.contracts.vault, ...rows.map((r) => r.vault_id)].filter(Boolean))];
+}
 
 function log(event: KeeperEvent): KeeperEvent {
   db.prepare(
@@ -45,18 +52,17 @@ function log(event: KeeperEvent): KeeperEvent {
   return event;
 }
 
-async function sweepOrders(): Promise<KeeperEvent[]> {
+async function sweepOrders(vault: string): Promise<KeeperEvent[]> {
   const keeper = tryLoadKeypair(config.identities.keeper);
   if (!keeper) return [];
-  const vault = config.contracts.vault;
   const count = Number(await query<bigint>(vault, "order_count"));
   const events: KeeperEvent[] = [];
 
   for (let id = 1; id <= count; id++) {
-    if (finishedOrders.has(id)) continue;
+    if (finishedOrders.has(`${vault}:${id}`)) continue;
     const order = await query<OrderView>(vault, "order", { order_id: BigInt(id) });
     if (order.status.tag !== "Pending") {
-      finishedOrders.add(id);
+      finishedOrders.add(`${vault}:${id}`);
       continue;
     }
     const sim = await dryRun(vault, "trigger_order", { order_id: BigInt(id) }, keeper);
@@ -68,7 +74,7 @@ async function sweepOrders(): Promise<KeeperEvent[]> {
     }
     try {
       const res = await invoke<{ tag: string }>(vault, "trigger_order", { order_id: BigInt(id) }, keeper);
-      finishedOrders.add(id);
+      finishedOrders.add(`${vault}:${id}`);
       events.push(
         log({ kind: "trigger_order", ref: id, outcome: "submitted", detail: res.result?.tag, txHash: res.hash }),
       );
@@ -79,19 +85,18 @@ async function sweepOrders(): Promise<KeeperEvent[]> {
   return events;
 }
 
-async function sweepOverrides(): Promise<KeeperEvent[]> {
+async function sweepOverrides(vault: string): Promise<KeeperEvent[]> {
   const keeper = tryLoadKeypair(config.identities.keeper);
   if (!keeper) return [];
-  const vault = config.contracts.vault;
   const count = Number(await query<bigint>(vault, "override_count"));
   const now = BigInt(nowSeconds());
   const events: KeeperEvent[] = [];
 
   for (let id = 1; id <= count; id++) {
-    if (finishedOverrides.has(id)) continue;
+    if (finishedOverrides.has(`${vault}:${id}`)) continue;
     const request = await query<OverrideView>(vault, "override_request", { override_id: BigInt(id) });
     if (request.status.tag !== "Pending") {
-      finishedOverrides.add(id);
+      finishedOverrides.add(`${vault}:${id}`);
       continue;
     }
     if (request.expires_ts >= now) continue;
@@ -102,7 +107,7 @@ async function sweepOverrides(): Promise<KeeperEvent[]> {
         { override_id: BigInt(id), decliner: undefined },
         keeper,
       );
-      finishedOverrides.add(id);
+      finishedOverrides.add(`${vault}:${id}`);
       events.push(log({ kind: "expire_override", ref: id, outcome: "submitted", txHash: res.hash }));
     } catch (error) {
       events.push(log({ kind: "expire_override", ref: id, outcome: "failed", detail: String(error) }));
@@ -118,7 +123,15 @@ export async function runKeeperCycle(): Promise<KeeperEvent[]> {
   if (!contractsConfigured() || running) return [];
   running = true;
   try {
-    return [...(await sweepOrders()), ...(await sweepOverrides())];
+    const events: KeeperEvent[] = [];
+    for (const vault of allVaults()) {
+      try {
+        events.push(...(await sweepOrders(vault)), ...(await sweepOverrides(vault)));
+      } catch (error) {
+        console.warn(`[keeper] ${vault.slice(0, 6)}… skipped: ${String(error).slice(0, 160)}`);
+      }
+    }
+    return events;
   } finally {
     running = false;
   }

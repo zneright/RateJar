@@ -200,3 +200,19 @@ Understated, institutional dark-mode fintech (Mercury / Linear / Wise dark-mode 
 - [x] Audit repo for leaked keys (`S...`), `.env`, `*.db`, or PII. Confirm `npm install && npm run dev` creates the SQLite DB and `storage-blobs/` from a clean clone.
 - [x] Judge-ready `README.md`: 3-sentence pitch, deployed Testnet contract IDs + Stellar Expert tx links, Full Orbit '26 Mixtape mapping table, 1-command quickstart + 6 Judge Playground proofs, business model, optional `stellar registry publish` command (`unverified/` channel; SEP-58 Docker verification WIP), honest disclosures (Testnet tokens only; Reflector + Ed25519 secondary relay; `smart-account-kit` unaudited warning and `GHSA-jpg9-m7w4-c7wc`; Travel-Rule stub re BSP `Circular 1108` / `M-2023-042` / `Circular 1206` and the Coins.ph Nov 19, 2026 cutoff; DPA `R.A. 10173` / `NPC AO 2020-032` zero-PII and crypto-shredding; simulated merchant invoices aligned with BIR `RMC No. 98-2026`; US `IRC §4475` 1% cash excise scope).
 - [x] Mark Phase 6 done; stop with fresh-clone test steps and final git commands.
+
+### [x] PHASE 7 — Real accounts, a vault per household, landing page
+
+Decided 2026-12-21 (after comparing with RateSniper): every person gets their own login and signs their own actions; the shared role switcher stays only for the read-only demo household and the Judge Playground.
+
+- [x] **Logins:** passkey smart-account wallet (`smart-account-kit` 0.11.1) or a one-tap **Quick test account** (Ed25519 key kept in this browser, badged Testnet-only). Server sessions from a signed challenge: an Ed25519 signature for `G...` accounts; for passkey `C...` wallets, a passkey-signed Soroban auth entry that the server checks by simulating it in enforce mode.
+- [x] **User-signed, fee-sponsored transactions:** the server builds each vault call with its own key as transaction source (pays the fee); the user signs only their Soroban auth entry in the browser (`authorizeEntry` or the passkey kit). The server can't forge a user's signature, only refuse to submit. Emergency 2-of-2 approvals collect both co-signers' auth entries across two separate accounts before submitting.
+- [x] **A vault per OFW household:** on setup the server deploys a new `rate_jar_vault` from the uploaded WASM hash with the OFW as owner (constructor needs no owner auth; deploy fee sponsored, badged). The OFW then creates jars with their own signature. No contract changes.
+- [x] **Invites and members:** single-use invite links (QR) for Family Member and Co-Signer; members join with their own account; the OFW makes them a jar's payout person (`set_jar_recipient`) and registers co-signers (`set_emergency_cosigners`).
+- [x] **Profiles:** first name per account, stored off-chain only (never on-chain), shown to the household instead of `G...` addresses.
+- [x] **Fund button:** Friendbot XLM plus 100 test TUSDC (trustline signed by the user; minted by the test issuer), rate-limited.
+- [x] **Landing page** before login: what RateJar does, live rate, a real Testnet transaction, Create account / Explore the demo household.
+- [x] Server keeper, receipts, merchant links and state reads work per household vault.
+- [x] Builds and tests pass; live check with two accounts in two browser profiles; README updated; stop with handoff.
+
+> Completed 2026-12-21: quick-account sign-in, onboarding, Fund, vault deploy, jar creation, deposit, invite, join and payout-person flows checked in the browser at phone width. A live four-person Testnet run (OFW, family member, two co-signers, plus an outsider) passed: claim, blocked claim on someone else's jar, override request, 2-of-2 approval from two separate accounts, outsider blocked. Fixes found while testing: a per-key send queue plus re-broadcast when Testnet drops a tx, Friendbot for new signer accounts, and refusing requests the caller can't sign. Passkey paths not tested with WebAuthn hardware (disclosed).

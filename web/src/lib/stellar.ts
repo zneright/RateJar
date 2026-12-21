@@ -94,3 +94,8 @@ export async function claimWithPasskey(vaultId: string, jarId: number, amount: b
   if (!result.success) throw new Error(result.error.message);
   return result.hash;
 }
+
+/** Signs one Soroban auth entry (base64 XDR) with the connected passkey wallet. */
+export async function signEntryWithPasskey(entry: string, validUntilLedger: number): Promise<string> {
+  return kit().signAuthEntry(entry, { expiration: validUntilLedger });
+}

@@ -7,6 +7,7 @@
 
 import { Keypair, contract, encodeMuxedContractAddress, rpc } from "@stellar/stellar-sdk";
 import { config } from "./config.js";
+import { db } from "./db.js";
 import { decodeError, errorLabel, type DecodedError, type KnownContracts } from "./errorDecoder.js";
 
 export const server = new rpc.Server(config.rpcUrl);
@@ -26,6 +27,10 @@ export function knownContracts(): KnownContracts {
   if (config.contracts.vault) known[config.contracts.vault] = "rate_jar_vault";
   if (config.contracts.oracleGuard) known[config.contracts.oracleGuard] = "oracle_guard";
   if (config.contracts.token) known[config.contracts.token] = "token";
+  // Every household vault runs the same rate_jar_vault code.
+  for (const row of db.prepare("SELECT vault_id FROM households").all() as { vault_id: string }[]) {
+    known[row.vault_id] = "rate_jar_vault";
+  }
   return known;
 }
 
@@ -91,14 +96,34 @@ export interface InvokeResult<T> {
 
 type ClientMethod = (args?: Record<string, unknown>) => Promise<contract.AssembledTransaction<unknown>>;
 
+// One queue per source account: transactions from the same key are built and
+// sent one at a time, so concurrent callers (keeper loop, sponsored household
+// calls, demo actions) never reuse a sequence number.
+const sourceQueues = new Map<string, Promise<unknown>>();
+export function withSource<T>(publicKey: string, task: () => Promise<T>): Promise<T> {
+  const run = (sourceQueues.get(publicKey) ?? Promise.resolve()).then(task, task);
+  sourceQueues.set(publicKey, run.catch(() => undefined));
+  return run;
+}
+
 /** Simulates, then signs and submits a contract call; waits for the result. */
-export async function invoke<T = unknown>(
+export function invoke<T = unknown>(
   contractId: string,
   method: string,
   args: Record<string, unknown>,
   signer: Keypair,
   /** Other accounts whose `require_auth` the call needs (e.g. a second co-signer). */
   coSigners: Keypair[] = [],
+): Promise<InvokeResult<T>> {
+  return withSource(signer.publicKey(), () => invokeNow<T>(contractId, method, args, signer, coSigners));
+}
+
+async function invokeNow<T>(
+  contractId: string,
+  method: string,
+  args: Record<string, unknown>,
+  signer: Keypair,
+  coSigners: Keypair[],
 ): Promise<InvokeResult<T>> {
   try {
     const client = await clientFor(contractId, signer);

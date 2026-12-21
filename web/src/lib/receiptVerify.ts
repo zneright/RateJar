@@ -12,10 +12,10 @@ export type Verification =
   | { status: "shredded" }
   | { status: "error"; message: string };
 
-export async function verifyReceipt(receipt: Pick<ReceiptMeta, "hash" | "shredded_at">): Promise<Verification> {
+export async function verifyReceipt(receipt: Pick<ReceiptMeta, "hash" | "shredded_at" | "vault_id">): Promise<Verification> {
   if (receipt.shredded_at) return { status: "shredded" };
   try {
-    const [bytes, { record }] = await Promise.all([api.receiptBlob(receipt.hash), api.onchainReceipt(receipt.hash)]);
+    const [bytes, { record }] = await Promise.all([api.receiptBlob(receipt.hash), api.onchainReceipt(receipt.hash, receipt.vault_id === undefined ? undefined : (receipt.vault_id ?? ""))]);
     const actual = await sha256Hex(bytes);
     if (actual !== receipt.hash) return { status: "mismatch", actual };
     return record ? { status: "verified", recordedTs: record.recordedTs } : { status: "unrecorded" };

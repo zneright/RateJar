@@ -15,6 +15,8 @@ dotenv.config({ path: resolve(repoRoot, ".env"), quiet: true });
 
 interface DeploymentState {
   token?: string;
+  token_asset?: string;
+  rate_jar_vault_wasm?: string;
   token_mode?: string;
   oracle_guard?: string;
   rate_jar_vault?: string;
@@ -54,6 +56,10 @@ export const config = {
     token: env("USDC_SAC_CONTRACT_ID", deployment.token ?? ""),
   },
   tokenMode: deployment.token_mode ?? "circle",
+  /** "CODE:ISSUER" of the token (TUSDC in test mode). */
+  tokenAsset: deployment.token_asset ?? "",
+  /** Uploaded rate_jar_vault WASM; each household vault is deployed from it. */
+  vaultWasmHash: env("RATE_JAR_VAULT_WASM_HASH", deployment.rate_jar_vault_wasm ?? ""),
 
   /** Signing keys: an env secret wins, else the named Stellar CLI identity. */
   identities: {
@@ -66,6 +72,8 @@ export const config = {
     family: { envVar: "FAMILY_SECRET_KEY", cliName: "ratejar-family" },
     cosignerA: { envVar: "COSIGNER_A_SECRET_KEY", cliName: "ratejar-cosigner-a" },
     cosignerB: { envVar: "COSIGNER_B_SECRET_KEY", cliName: "ratejar-cosigner-b" },
+    // Issues the TUSDC test asset (TOKEN_MODE=test); mints faucet amounts.
+    testIssuer: { envVar: "TEST_ISSUER_SECRET_KEY", cliName: "ratejar-test-issuer" },
   },
 
   relayIntervalMs: Number(env("RELAY_INTERVAL_MS", "60000")),

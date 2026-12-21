@@ -1,5 +1,27 @@
 // Typed client for the RateJar API (server/). Same origin: Vite proxies /api.
 
+import { authHeader } from "./account";
+
+/** The household vault the app is showing; null = the shared demo vault. */
+let currentVault: string | null = null;
+export function setApiVault(vaultId: string | null): void {
+  currentVault = vaultId;
+}
+export function apiVault(): string | null {
+  return currentVault;
+}
+
+/** "vault=C..." for the given vault; undefined means the current one, "" the demo vault. */
+function vaultParam(vault?: string | null): string {
+  const id = vault === undefined ? currentVault : vault;
+  return id ? `vault=${id}` : "";
+}
+
+const withQuery = (path: string, ...parts: string[]) => {
+  const q = parts.filter(Boolean).join("&");
+  return q ? `${path}${path.includes("?") ? "&" : "?"}${q}` : path;
+};
+
 export interface Jar {
   id: number;
   kind: string;
@@ -58,6 +80,8 @@ export interface AppConfig {
   networkPassphrase: string;
   explorerBase: string;
   tokenMode: "circle" | "test";
+  tokenAsset: string | null;
+  householdsEnabled: boolean;
   demoControls: boolean;
   contracts: {
     oracleGuard: { id: string; url: string } | null;
@@ -87,6 +111,7 @@ export type Category = "GROCERIES" | "TUITION" | "UTILITIES" | "MEDICAL" | "OTHE
 
 export interface ReceiptMeta {
   hash: string;
+  vault_id?: string | null;
   jar_id: number;
   category: Category;
   role: "Family" | "Merchant";
@@ -117,6 +142,47 @@ export interface TxResult {
   result?: unknown;
 }
 
+export type MemberRole = "ofw" | "family" | "cosigner";
+
+export interface Account {
+  address: string;
+  kind: "local" | "passkey";
+  name: string;
+  created_at: number;
+}
+
+export interface Household {
+  vaultId: string;
+  name: string;
+  owner: string;
+  ownerName: string | null;
+  role: MemberRole;
+  createdAt: number;
+}
+
+export interface Member {
+  address: string;
+  role: MemberRole;
+  joinedAt: number;
+  name: string;
+  kind: string;
+}
+
+export interface SigningRequest {
+  id: string;
+  vaultId: string;
+  method: string;
+  summary: string;
+  entries: { address: string; xdr: string; signed: boolean }[];
+  validUntil: number;
+  createdBy: string;
+  createdAt: number;
+  status: string;
+  txHash: string | null;
+  url: string | null;
+  error: string | null;
+}
+
 export interface DecodedError {
   name: string;
   code?: number;
@@ -142,7 +208,7 @@ export class ApiError extends Error {
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const res = await fetch(path, init);
+  const res = await fetch(path, { ...init, headers: { ...authHeader(), ...(init.headers as Record<string, string> | undefined) } });
   const text = await res.text();
   const body = text ? (JSON.parse(text) as Record<string, unknown>) : {};
   if (!res.ok) {
@@ -170,7 +236,7 @@ export type DemoRole = "owner" | "family" | "cosigner";
 export const api = {
   health: () => request<{ ok: boolean; demoControls: boolean; demoFxMode: string; contractsConfigured: boolean }>("/api/health"),
   config: () => request<AppConfig>("/api/config"),
-  state: (fresh = false) => request<VaultState>(`/api/state${fresh ? "?fresh=1" : ""}`),
+  state: (fresh = false, vault?: string | null) => request<VaultState>(withQuery("/api/state", fresh ? "fresh=1" : "", vaultParam(vault))),
   fxCurrent: () => request<FxCurrent>("/api/fx/current"),
   fxHistory: (hours = 24) =>
     request<{ points: { source: string; rate: string; observedAt: number }[] }>(`/api/fx/history?hours=${hours}`),
@@ -178,16 +244,17 @@ export const api = {
   attest: (input: { partnerId: string; senderHash: string; recipientHash: string; amountUsdc: string }) =>
     request<{ hash: string; signer: string }>("/api/attestations", json(input)),
 
-  receipts: (filter: { jarId?: number; category?: Category } = {}) => {
+  receipts: (filter: { jarId?: number; category?: Category } = {}, vault?: string | null) => {
     const q = new URLSearchParams();
     if (filter.jarId) q.set("jarId", String(filter.jarId));
     if (filter.category) q.set("category", filter.category);
-    return request<{ receipts: ReceiptMeta[] }>(`/api/receipts?${q}`);
+    return request<{ receipts: ReceiptMeta[] }>(withQuery(`/api/receipts?${q}`, vaultParam(vault)));
   },
   uploadReceipt: (
     bytes: Uint8Array,
     sha256: string,
     meta: { jarId: number; category: Category; amountHint: string; replacesHash?: string },
+    vault?: string | null,
   ) => {
     const q = new URLSearchParams({
       jarId: String(meta.jarId),
@@ -196,7 +263,7 @@ export const api = {
       role: "Family",
     });
     if (meta.replacesHash) q.set("replacesHash", meta.replacesHash);
-    return request<ReceiptMeta>(`/api/receipts?${q}`, binary(bytes, sha256));
+    return request<ReceiptMeta>(withQuery(`/api/receipts?${q}`, vaultParam(vault)), binary(bytes, sha256));
   },
   receiptBlob: async (hash: string): Promise<Uint8Array> => {
     const res = await fetch(`/api/receipts/${hash}/blob`, { cache: "no-store" });
@@ -206,11 +273,12 @@ export const api = {
   markOnchain: (hash: string, txHash: string) =>
     request<ReceiptMeta>(`/api/receipts/${hash}/onchain`, { ...json({ txHash }), method: "PATCH" }),
   shredReceipt: (hash: string) => request<{ shredded: boolean }>(`/api/receipts/${hash}`, { method: "DELETE" }),
-  onchainReceipt: (hash: string) => request<{ record: OnchainReceipt | null }>(`/api/chain/receipt/${hash}`),
+  onchainReceipt: (hash: string, vault?: string | null) =>
+    request<{ record: OnchainReceipt | null }>(withQuery(`/api/chain/receipt/${hash}`, vaultParam(vault))),
 
   createMerchantLink: (jarId: number, category: Category, ttlMinutes: number) =>
     request<{ token: string; path: string; expiresAt: number; jarId: number; category: Category }>(
-      "/api/merchant/links",
+      withQuery("/api/merchant/links", vaultParam()),
       json({ jarId, category, ttlMinutes }),
     ),
   merchantLink: (token: string) =>
@@ -230,8 +298,39 @@ export const api = {
     return new Uint8Array(await res.arrayBuffer());
   },
 
-  triggerOrder: (orderId: number) =>
-    request<{ hash: string; url: string; outcome: string | null }>(`/api/orders/${orderId}/trigger`, { method: "POST" }),
+  triggerOrder: (orderId: number, vault?: string | null) =>
+    request<{ hash: string; url: string; outcome: string | null }>(withQuery(`/api/orders/${orderId}/trigger`, vaultParam(vault)), {
+      method: "POST",
+    }),
+
+  // ----- Accounts, households, user-signed calls -----
+  authChallenge: (address: string) =>
+    request<{ kind: "local" | "passkey"; message?: string; entry?: string; validUntil?: number }>("/api/auth/challenge", json({ address })),
+  authVerify: (address: string, proof: string) =>
+    request<{ token: string; expiresAt: number; address: string; kind: string; account: Account }>("/api/auth/verify", json({ address, proof })),
+  logout: () => request<{ ok: boolean }>("/api/auth/logout", { method: "POST" }),
+  me: () => request<{ account: Account; households: Household[]; balance: string | null }>("/api/me"),
+  setName: (name: string) => request<{ account: Account }>("/api/me", { ...json({ name }), method: "PATCH" }),
+  fund: () =>
+    request<{ friendbot: boolean; needsTrustline?: boolean; asset?: string; minted?: string; hash?: string; url?: string }>(
+      "/api/fund",
+      { method: "POST" },
+    ),
+  createHousehold: (name: string) =>
+    request<{ vaultId: string; name: string; deployTx: string; deployUrl: string }>("/api/households", json({ name })),
+  members: (vaultId: string) => request<{ members: Member[] }>(`/api/households/${vaultId}/members`),
+  createInvite: (vaultId: string, role: "family" | "cosigner") =>
+    request<{ token: string; path: string; role: string; expiresAt: number }>(`/api/households/${vaultId}/invites`, json({ role })),
+  invite: (token: string) =>
+    request<{ householdName: string; ownerName: string | null; role: MemberRole; state: "open" | "used" | "expired"; expiresAt: number }>(
+      `/api/invites/${encodeURIComponent(token)}`,
+    ),
+  acceptInvite: (token: string) => request<{ household: Household }>(`/api/invites/${encodeURIComponent(token)}/accept`, { method: "POST" }),
+  txPrepare: (vaultId: string, method: string, args: Record<string, unknown>) =>
+    request<SigningRequest | (TxResult & { submitted: true })>("/api/tx", json({ vault: vaultId, method, args })),
+  txSign: (id: string, entry: string) =>
+    request<{ request: SigningRequest; result?: TxResult }>(`/api/tx/${id}/signatures`, json({ entry })),
+  txPending: (vaultId: string) => request<{ requests: SigningRequest[] }>(withQuery("/api/tx/pending", vaultParam(vaultId))),
 
   demoRoles: () =>
     request<{ roles: { owner: string | null; family: string | null; cosignerA: string | null; cosignerB: string | null } }>(

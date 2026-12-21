@@ -10,6 +10,8 @@ import { ROLE_LABEL, useApp, type Role } from "../lib/store";
 import { explorer } from "../lib/explorer";
 import { Pill } from "./ui";
 import { WalletChip } from "./WalletChip";
+import { AccountChip } from "./AccountChip";
+import { navigate } from "../lib/router";
 import { JudgeDrawer } from "./JudgeDrawer";
 
 const NAV = [
@@ -50,7 +52,7 @@ function NavItem({ to, label, short, icon: Icon, compact }: { to: string; label:
 }
 
 function Sidebar() {
-  const { config, state } = useApp();
+  const { config, state, mode, household } = useApp();
   return (
     <aside className="fixed inset-y-0 left-0 hidden w-[232px] flex-col border-r border-line bg-canvas lg:flex">
       <div className="flex h-16 items-center gap-2.5 px-5">
@@ -72,10 +74,16 @@ function Sidebar() {
             </p>
           </div>
         )}
-        {config?.contracts.vault && (
-          <a href={explorer.contract(config.contracts.vault.id)} target="_blank" rel="noreferrer" className="block hover:text-fg-2">
-            Vault contract ↗
+        {mode === "household" && household ? (
+          <a href={explorer.contract(household.vaultId)} target="_blank" rel="noreferrer" className="block hover:text-fg-2">
+            Your family vault ↗
           </a>
+        ) : (
+          config?.contracts.vault && (
+            <a href={explorer.contract(config.contracts.vault.id)} target="_blank" rel="noreferrer" className="block hover:text-fg-2">
+              Demo vault contract ↗
+            </a>
+          )
         )}
         {config?.tokenMode === "test" && (
           <p className="leading-relaxed">Funds are TUSDC, a RateJar Testnet token — not Circle USDC.</p>
@@ -108,7 +116,7 @@ function RoleSwitcher() {
 }
 
 function TopBar() {
-  const { setJudgeOpen } = useApp();
+  const { setJudgeOpen, mode } = useApp();
   return (
     <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-line bg-canvas/95 px-4 backdrop-blur sm:px-6">
       <Pill tone="pending" dot className="hidden sm:inline-flex">
@@ -118,10 +126,16 @@ function TopBar() {
         <BrandLockup size={24} />
       </div>
       <div className="ml-auto flex items-center gap-2">
-        <div className="hidden lg:block">
-          <RoleSwitcher />
-        </div>
-        <WalletChip />
+        {mode === "demo" ? (
+          <>
+            <div className="hidden lg:block">
+              <RoleSwitcher />
+            </div>
+            <WalletChip />
+          </>
+        ) : (
+          <AccountChip />
+        )}
         <button
           type="button"
           onClick={() => setJudgeOpen(true)}
@@ -178,11 +192,36 @@ const ROLE_HINT: Record<Role, string> = {
   cosigner: "with the other co-signer, you can OK urgent moves from the Emergency jar.",
 };
 
-/** Says who you are acting as, in plain words. Holds the role switcher on phones. */
+/** Says who you are acting as, in plain words. Holds the role switcher on phones (demo only). */
 function RoleHint() {
-  const { role } = useApp();
+  const { role, mode, household, profile, leaveDemo, account } = useApp();
+  if (mode === "household") {
+    return (
+      <div className="border-b border-line bg-card/60 px-4 py-2.5 sm:px-6">
+        <p className="text-cell text-fg-3">
+          {profile?.name ? `${profile.name}, you're` : "You're"} the <span className="font-medium text-fg-2">{ROLE_LABEL[role]}</span> in{" "}
+          <span className="font-medium text-fg-2">{household?.name}</span>: {ROLE_HINT[role]}
+        </p>
+      </div>
+    );
+  }
   return (
-    <div className="border-b border-line bg-card/60 px-4 py-2.5 sm:px-6">
+    <div className="border-b border-pending/25 bg-pending/5 px-4 py-2.5 sm:px-6">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <p className="text-cell text-fg-2">
+          <span className="font-medium text-pending">Demo family.</span> Shared by everyone; actions are signed with Demo Testnet Keys.
+        </p>
+        <button
+          type="button"
+          className="text-cell font-medium text-fg hover:underline"
+          onClick={() => {
+            leaveDemo();
+            navigate("/");
+          }}
+        >
+          {account ? "Back to my family" : "Make my own family →"}
+        </button>
+      </div>
       <div className="mb-2 lg:hidden">
         <RoleSwitcher />
       </div>
@@ -194,14 +233,14 @@ function RoleHint() {
 }
 
 export function Shell({ children }: { children: ReactNode }) {
-  const { stateError, config } = useApp();
+  const { stateError, config, mode } = useApp();
   return (
     <div className="min-h-screen">
       <Sidebar />
       <div className="lg:pl-[232px]">
         <TopBar />
         <RoleHint />
-        {config && !config.demoControls && (
+        {mode === "demo" && config && !config.demoControls && (
           <div className="border-b border-line bg-card px-6 py-2.5 text-[13px] text-fg-2">
             Read-only mode: demo signing is off on this server. Set <span className="mono">ENABLE_DEMO_CONTROLS=true</span> to act
             as each role with its Testnet key.

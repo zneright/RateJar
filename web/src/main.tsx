@@ -4,7 +4,8 @@ import "./index.css";
 import { Shell } from "./components/Shell";
 import { Skeleton } from "./components/ui";
 import { usePath } from "./lib/router";
-import { AppProvider } from "./lib/store";
+import { AppProvider, useApp } from "./lib/store";
+import { JoinPage, Landing, Onboarding } from "./views/Welcome";
 
 // Each view loads on demand: the merchant page stays small on phones, and the
 // chart library only loads with Overview.
@@ -36,13 +37,26 @@ function App() {
     );
   }
 
-  const page = path === "/jars" ? <Jars /> : path === "/receipts" ? <Receipts /> : path === "/overrides" ? <Overrides /> : <Overview />;
   return (
     <AppProvider>
-      <Shell>
-        <Suspense fallback={<PageFallback />}>{page}</Suspense>
-      </Shell>
+      <Routes path={path} />
     </AppProvider>
+  );
+}
+
+function Routes({ path }: { path: string }) {
+  const { mode, households, meLoaded } = useApp();
+  const join = path.match(/^\/join\/([A-Za-z0-9_-]+)$/);
+  if (join) return <JoinPage token={join[1]!} />;
+  if (mode === "landing") return <Landing />;
+  if (mode === "household" && !meLoaded) return <div className="p-8"><PageFallback /></div>;
+  if (mode === "household" && households.length === 0) return <Onboarding />;
+
+  const page = path === "/jars" ? <Jars /> : path === "/receipts" ? <Receipts /> : path === "/overrides" ? <Overrides /> : <Overview />;
+  return (
+    <Shell>
+      <Suspense fallback={<PageFallback />}>{page}</Suspense>
+    </Shell>
   );
 }
 

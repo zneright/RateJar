@@ -42,6 +42,24 @@ import { DemoActionError, demoRoleAddresses, isDemoRole, runDemoAction } from ".
 import { invalidateSnapshot, onchainReceipt, vaultSnapshot } from "./vaultState.js";
 import { dryRun, invoke as invokeContract } from "./chain.js";
 import { loadKeypair as loadKey } from "./signers.js";
+import { AuthError, bearerToken, createChallenge, endSession, requireSession, sessionAddress, verifyChallenge } from "./auth.js";
+import {
+  HouseholdError,
+  acceptInvite,
+  createHousehold,
+  createInvite,
+  describeInvite,
+  ensureAccount,
+  fund,
+  getAccount,
+  householdsFor,
+  isHousehold,
+  memberRole,
+  members,
+  setName,
+} from "./households.js";
+import { SponsorError, addSignature, getRequest, pendingFor, prepare } from "./sponsor.js";
+import { VaultCallError, buildVaultCall } from "./vaultCalls.js";
 
 const HASH = /^[0-9a-f]{64}$/;
 
@@ -61,6 +79,27 @@ function hashParam(req: Request): string {
   return hash;
 }
 
+const CONTRACT = /^C[A-Z2-7]{55}$/;
+
+/** The vault a request is about: ?vault= or body.vault, else the demo vault. */
+function vaultOf(req: Request): string {
+  const raw = String(req.query.vault ?? (req.body as Record<string, unknown> | undefined)?.vault ?? "");
+  if (!raw) return config.contracts.vault;
+  if (!CONTRACT.test(raw)) throw new HouseholdError("vault must be a C... contract id");
+  if (raw !== config.contracts.vault && !isHousehold(raw)) throw new HouseholdError("Unknown household vault", 404);
+  return raw;
+}
+
+/** Household vaults need a signed-in member; the demo vault keeps its old rules. */
+function requireMemberOf(req: Request, res: Response, vaultId: string): string | null {
+  if (vaultId === config.contracts.vault) return null;
+  const address = sessionAddress(req);
+  if (!address) throw new AuthError("Sign in first");
+  if (!memberRole(vaultId, address)) throw new AuthError("You are not in this household", 403);
+  res.locals.address = address;
+  return address;
+}
+
 /** JSON-safe: bigint -> string. */
 function json(value: unknown): unknown {
   return JSON.parse(JSON.stringify(value, (_k, v) => (typeof v === "bigint" ? v.toString() : v)));
@@ -76,7 +115,7 @@ export function createApp() {
     const origin = req.get("origin");
     if (origin && /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin)) {
       res.set("Access-Control-Allow-Origin", origin);
-      res.set("Access-Control-Allow-Headers", "content-type, x-admin-token, x-receipt-sha256");
+      res.set("Access-Control-Allow-Headers", "content-type, authorization, x-admin-token, x-receipt-sha256");
       res.set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS");
     }
     if (req.method === "OPTIONS") return void res.sendStatus(204);
@@ -109,6 +148,8 @@ export function createApp() {
       networkPassphrase: config.networkPassphrase,
       explorerBase: config.explorerBase,
       tokenMode: config.tokenMode,
+      tokenAsset: config.tokenAsset || null,
+      householdsEnabled: Boolean(config.vaultWasmHash),
       demoControls: config.enableDemoControls,
       contracts: {
         oracleGuard: oracleGuard && { id: oracleGuard, url: contractUrl(oracleGuard) },
@@ -160,25 +201,26 @@ export function createApp() {
   // ----- Live vault state ------------------------------------------------------
 
   app.get("/api/state", async (req, res) => {
-    const snapshot = await vaultSnapshot(req.query.fresh === "1");
+    const snapshot = await vaultSnapshot(req.query.fresh === "1", vaultOf(req));
     if (!snapshot) return void res.status(503).json({ error: "Contracts not configured" });
     res.json(snapshot);
   });
 
   app.get("/api/chain/receipt/:hash", async (req, res) => {
-    res.json({ record: await onchainReceipt(hashParam(req)) });
+    res.json({ record: await onchainReceipt(hashParam(req), vaultOf(req)) });
   });
 
   /** Permissionless trigger: anyone may fire a valid order; the keeper pays the fee. */
   app.post("/api/orders/:id/trigger", async (req, res) => {
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id < 1) return void res.status(400).json({ error: "Invalid order id" });
+    const vaultId = vaultOf(req);
     const keeper = loadKey(config.identities.keeper);
     const args = { order_id: BigInt(id) };
-    const sim = await dryRun(config.contracts.vault, "trigger_order", args, keeper);
+    const sim = await dryRun(vaultId, "trigger_order", args, keeper);
     if (!sim.ok) return void res.status(422).json({ error: sim.error.message, decoded: sim.error });
-    const sent = await invokeContract<{ tag: string }>(config.contracts.vault, "trigger_order", args, keeper);
-    invalidateSnapshot();
+    const sent = await invokeContract<{ tag: string }>(vaultId, "trigger_order", args, keeper);
+    invalidateSnapshot(vaultId);
     res.json({ hash: sent.hash, url: sent.url, outcome: sent.result?.tag ?? null });
   });
 
@@ -209,8 +251,11 @@ export function createApp() {
     if (!isCategory(category)) throw new ReceiptError("Unknown category");
     if (role !== "Family") throw new ReceiptError("Merchant receipts use /api/merchant/upload/:token");
     if (!(req.body instanceof Buffer)) throw new ReceiptError("Send ciphertext as application/octet-stream");
+    const vaultId = vaultOf(req);
+    requireMemberOf(req, res, vaultId);
     const receipt = await storeReceipt({
       ciphertext: new Uint8Array(req.body),
+      vaultId,
       jarId: Number(req.query.jarId),
       category,
       role: role as Role,
@@ -224,7 +269,9 @@ export function createApp() {
   app.get("/api/receipts", (req, res) => {
     const jarId = req.query.jarId ? Number(req.query.jarId) : undefined;
     const category = isCategory(req.query.category) ? req.query.category : undefined;
-    res.json({ receipts: listReceipts({ jarId, category }) });
+    const vaultId = vaultOf(req);
+    requireMemberOf(req, res, vaultId);
+    res.json({ receipts: listReceipts({ vaultId, jarId, category }) });
   });
 
   app.get("/api/receipts/:hash", (req, res) => {
@@ -249,8 +296,22 @@ export function createApp() {
     res.json(getReceipt(hash));
   });
 
-  app.delete("/api/receipts/:hash", requireAdmin, async (req, res) => {
-    await shredReceipt(hashParam(req));
+  app.delete("/api/receipts/:hash", async (req, res, next) => {
+    const hash = hashParam(req);
+    const vaultId = getReceipt(hash)?.vault_id ?? config.contracts.vault;
+    if (vaultId === config.contracts.vault) {
+      // Demo vault: admin token, as before.
+      return requireAdmin(req, res, async () => {
+        try {
+          await shredReceipt(hash);
+          res.json({ shredded: true });
+        } catch (error) {
+          next(error);
+        }
+      });
+    }
+    requireMemberOf(req, res, vaultId);
+    await shredReceipt(hash);
     res.json({ shredded: true });
   });
 
@@ -278,11 +339,21 @@ export function createApp() {
 
   // ----- Merchant links ---------------------------------------------------------
 
-  app.post("/api/merchant/links", requireAdmin, (req, res) => {
+  app.post("/api/merchant/links", (req, res, next) => {
     const body = req.body as Record<string, unknown>;
     const category = String(body.category ?? "");
     if (!isCategory(category)) throw new ReceiptError("Unknown category");
-    res.status(201).json(createLink(Number(body.jarId), category, Number(body.ttlMinutes ?? 60)));
+    const vaultId = vaultOf(req);
+    const make = () => res.status(201).json(createLink(Number(body.jarId), category, Number(body.ttlMinutes ?? 60), vaultId));
+    if (vaultId === config.contracts.vault) return requireAdmin(req, res, () => {
+      try {
+        make();
+      } catch (error) {
+        next(error);
+      }
+    });
+    requireMemberOf(req, res, vaultId);
+    make();
   });
 
   app.get("/api/merchant/links/:token", (req, res) => {
@@ -313,6 +384,123 @@ export function createApp() {
     const relay = await runRelayCycle();
     const keeper = await runKeeperCycle();
     res.json(json({ relay, keeper }));
+  });
+
+  // ----- Accounts and sign-in -------------------------------------------------------
+
+  app.post("/api/auth/challenge", async (req, res) => {
+    res.json(await createChallenge(String((req.body as Record<string, unknown>).address ?? "")));
+  });
+
+  app.post("/api/auth/verify", async (req, res) => {
+    const body = req.body as Record<string, unknown>;
+    const session = await verifyChallenge(String(body.address ?? ""), String(body.proof ?? ""));
+    // Testnet: create a brand-new G... account in the background so it can sign later.
+    void ensureAccount(session.address).catch((error) => console.warn("[auth] friendbot:", String(error)));
+    res.json({ ...session, account: getAccount(session.address) });
+  });
+
+  app.post("/api/auth/logout", (req, res) => {
+    const token = bearerToken(req);
+    if (token) endSession(token);
+    res.json({ ok: true });
+  });
+
+  app.get("/api/me", requireSession, async (_req, res) => {
+    const address = res.locals.address as string;
+    // Token balance is read live from the token contract; null when it can't be read
+    // (e.g. a quick account with no TUSDC trustline yet).
+    const balance = config.contracts.token
+      ? await query<bigint>(config.contracts.token, "balance", { id: address }).then(String, () => null)
+      : null;
+    res.json({ account: getAccount(address), households: householdsFor(address), balance });
+  });
+
+  app.patch("/api/me", requireSession, (req, res) => {
+    const address = res.locals.address as string;
+    setName(address, String((req.body as Record<string, unknown>).name ?? ""));
+    res.json({ account: getAccount(address) });
+  });
+
+  /** Testnet only: Friendbot XLM plus 100 test TUSDC. */
+  app.post("/api/fund", requireSession, async (_req, res) => {
+    res.json(await fund(res.locals.address as string));
+  });
+
+  // ----- Households ------------------------------------------------------------------
+
+  /** Deploys the OFW's own vault (deploy fee paid by the RateJar sponsor key). */
+  app.post("/api/households", requireSession, async (req, res) => {
+    const address = res.locals.address as string;
+    const account = getAccount(address);
+    const fallback = account?.name ? `${account.name}'s family` : "My family";
+    res.status(201).json(await createHousehold(address, String((req.body as Record<string, unknown>).name ?? fallback)));
+  });
+
+  app.get("/api/households/:vault/members", requireSession, (req, res) => {
+    const vaultId = String(req.params.vault);
+    if (!memberRole(vaultId, res.locals.address as string)) throw new AuthError("You are not in this household", 403);
+    res.json({ members: members(vaultId) });
+  });
+
+  app.post("/api/households/:vault/invites", requireSession, (req, res) => {
+    const role = (req.body as Record<string, unknown>).role;
+    res.status(201).json(createInvite(String(req.params.vault), res.locals.address as string, role));
+  });
+
+  app.get("/api/invites/:token", (req, res) => {
+    const invite = describeInvite(String(req.params.token));
+    if (!invite) return void res.status(404).json({ error: "Unknown invite" });
+    res.json(invite);
+  });
+
+  app.post("/api/invites/:token/accept", requireSession, (req, res) => {
+    res.json({ household: acceptInvite(String(req.params.token), res.locals.address as string) });
+  });
+
+  // ----- User-signed, fee-sponsored vault calls ----------------------------------------
+
+  app.post("/api/tx", requireSession, async (req, res) => {
+    const me = res.locals.address as string;
+    const body = req.body as { method?: unknown; args?: Record<string, unknown> };
+    const vaultId = vaultOf(req);
+    if (vaultId === config.contracts.vault) throw new HouseholdError("The demo household uses Demo Testnet Keys");
+    if (!memberRole(vaultId, me)) throw new AuthError("You are not in this household", 403);
+    await ensureAccount(me);
+    const snapshot = await vaultSnapshot(false, vaultId);
+    const method = String(body.method ?? "");
+    const call = buildVaultCall(method, body.args ?? {}, {
+      vaultId,
+      me,
+      owner: snapshot?.vault.owner ?? "",
+      cosigners: snapshot?.cosigners ?? [],
+    });
+    const twoSigners = call.fn === "approve_override" && Array.isArray(call.args.approvers) && call.args.approvers.length > 1;
+    const prepared = await prepare({
+      vaultId,
+      method,
+      fn: call.fn,
+      args: call.args,
+      summary: call.summary,
+      createdBy: me,
+      ttlLedgers: twoSigners ? 17_280 : 720, // ~1 day for a second co-signer, ~1 hour otherwise
+    });
+    res.json(json(prepared));
+  });
+
+  app.post("/api/tx/:id/signatures", requireSession, async (req, res) => {
+    const entry = String((req.body as Record<string, unknown>).entry ?? "");
+    await ensureAccount(res.locals.address as string);
+    const outcome = await addSignature(String(req.params.id), res.locals.address as string, entry);
+    res.json(json(outcome));
+  });
+
+  app.get("/api/tx/pending", requireSession, (req, res) => {
+    res.json({ requests: pendingFor(vaultOf(req), res.locals.address as string) });
+  });
+
+  app.get("/api/tx/:id", requireSession, (req, res) => {
+    res.json(getRequest(String(req.params.id)));
   });
 
   // ----- Demo controls (simulated, clearly labeled) --------------------------------
@@ -371,6 +559,10 @@ export function createApp() {
     if (error instanceof AttestationInputError) return void res.status(400).json({ error: error.message });
     if (error instanceof DemoActionError) return void res.status(400).json({ error: error.message });
     if (error instanceof MissingKeyError) return void res.status(503).json({ error: error.message });
+    if (error instanceof AuthError) return void res.status(error.status).json({ error: error.message });
+    if (error instanceof HouseholdError) return void res.status(error.status).json({ error: error.message });
+    if (error instanceof SponsorError) return void res.status(error.status).json({ error: error.message });
+    if (error instanceof VaultCallError) return void res.status(400).json({ error: error.message });
     const status = (error as { status?: number; statusCode?: number }).status ?? 500;
     if (status >= 500) console.error(error);
     res.status(status).json({ error: status >= 500 ? "Internal error" : String((error as Error).message) });

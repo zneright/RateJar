@@ -32,6 +32,8 @@ export interface FileHeader {
 
 interface WrappedKey {
   jarId: number;
+  /** Household vault the jar belongs to; absent for the demo vault. */
+  scope?: string;
   iv: Uint8Array;
   wrapped: Uint8Array;
 }
@@ -105,22 +107,30 @@ async function exportRaw(key: CryptoKey): Promise<Uint8Array> {
 
 // ----- Jar keys ------------------------------------------------------------------
 
-async function jarKey(jarId: number): Promise<CryptoKey> {
-  const existing = await idbGet<CryptoKey>("jarKeys", jarId);
+// Jar numbers repeat across households, so keys are scoped by vault. The demo
+// vault keeps the plain jar number used before households existed.
+let keyScope = "";
+export function setKeyScope(vaultId: string | null): void {
+  keyScope = vaultId ?? "";
+}
+
+async function jarKey(jarId: number, scope = keyScope): Promise<CryptoKey> {
+  const id: IDBValidKey = scope ? `${scope}:${jarId}` : jarId;
+  const existing = await idbGet<CryptoKey>("jarKeys", id);
   if (existing) return existing;
   const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
-  await idbPut("jarKeys", jarId, key);
+  await idbPut("jarKeys", id, key);
   return key;
 }
 
 async function wrap(jarId: number, dataKey: CryptoKey): Promise<WrappedKey> {
   const iv = randomBytes(IV_BYTES);
   const wrapped = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await jarKey(jarId), buf(await exportRaw(dataKey)));
-  return { jarId, iv, wrapped: new Uint8Array(wrapped) };
+  return { jarId, ...(keyScope ? { scope: keyScope } : {}), iv, wrapped: new Uint8Array(wrapped) };
 }
 
 async function unwrap(entry: WrappedKey): Promise<CryptoKey> {
-  const raw = await crypto.subtle.decrypt({ name: "AES-GCM", iv: buf(entry.iv) }, await jarKey(entry.jarId), buf(entry.wrapped));
+  const raw = await crypto.subtle.decrypt({ name: "AES-GCM", iv: buf(entry.iv) }, await jarKey(entry.jarId, entry.scope ?? ""), buf(entry.wrapped));
   return importDataKey(new Uint8Array(raw));
 }
 

@@ -3,6 +3,7 @@ import { QRCodeSVG } from "qrcode.react";
 import { useState } from "react";
 import { JarSetup } from "../components/JarSetup";
 import { JarVessel } from "../components/JarVessel";
+import { HouseholdPanel } from "../components/HouseholdPanel";
 import { PageHeader } from "../components/Shell";
 import { Address, Button, Card, DemoKeyBadge, EmptyState, Field, Modal, Pill, Skeleton } from "../components/ui";
 import { api, errorText, type Category, type Jar } from "../lib/api";
@@ -10,6 +11,7 @@ import { createLinkKey } from "../lib/crypto";
 import { formatTime, formatUsdc, parseAmount } from "../lib/format";
 import { CATEGORIES, CATEGORY_LABEL, defaultCategory, jarLabel, TIER_HELP, TIER_TONE } from "../lib/jars";
 import { useApp } from "../lib/store";
+import { fundAccount } from "../lib/fund";
 import { explorer, loadWallet } from "../lib/explorer";
 
 // ----- Merchant QR -----------------------------------------------------------
@@ -83,12 +85,18 @@ function MerchantQrModal({ jar, onClose }: { jar: Jar; onClose: () => void }) {
 // ----- Jar card --------------------------------------------------------------
 
 function JarCard({ jar, share, level }: { jar: Jar; share: number; level: number }) {
-  const { role, act, wallet, state, config, notify, refresh } = useApp();
+  const { role, act, wallet, state, config, notify, refresh, mode, account, members, nameOf, balance, reloadMe } = useApp();
   const [amount, setAmount] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [qrOpen, setQrOpen] = useState(false);
   const units = parseAmount(amount);
-  const passkeyRecipient = wallet?.contractId === jar.recipient;
+  const own = mode === "household";
+  // Demo: the connected passkey wallet may be linked as recipient. Own household:
+  // whoever this jar pays out to claims with their own account.
+  const passkeyRecipient = !own && wallet?.contractId === jar.recipient;
+  const iAmRecipient = own && account?.address === jar.recipient;
+  const canSign = own || Boolean(config?.demoControls);
+  const recipientName = own ? nameOf(jar.recipient) : null;
   const isEmergency = jar.tier === "Emergency";
   const cap = BigInt(jar.fastLaneCap);
   const used = BigInt(jar.fastLaneUsed);
@@ -150,6 +158,7 @@ function JarCard({ jar, share, level }: { jar: Jar; share: number; level: number
             <span className="shrink-0 text-fg-3">Pays out to</span>
             <span className="flex items-center gap-2">
               {passkeyRecipient && <Pill tone="verified">Your passkey</Pill>}
+              {recipientName && <span className="text-fg">{recipientName}</span>}
               <Address value={jar.recipient} head={4} tail={4} href={jar.recipient.startsWith("C") ? explorer.contract(jar.recipient) : explorer.account(jar.recipient)} />
             </span>
           </div>
@@ -170,7 +179,31 @@ function JarCard({ jar, share, level }: { jar: Jar; share: number; level: number
       </div>
 
       <footer className="space-y-3 border-t border-line p-6">
-        {(role === "family" || role === "ofw") && (
+        {iAmRecipient && role !== "ofw" && balance === null && account && config && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-pending/30 bg-pending/5 px-4 py-3">
+            <p className="text-cell text-fg-2">This jar pays out to you. Set up your wallet once (free) so it can receive TUSDC.</p>
+            <Button
+              size="sm"
+              variant="action"
+              busy={busy === "setup"}
+              disabled={busy !== null}
+              onClick={() =>
+                run("setup", async () => {
+                  try {
+                    await fundAccount(account, config);
+                    notify({ tone: "verified", title: "Wallet ready", detail: "You also got 100 test TUSDC." });
+                    await reloadMe();
+                  } catch (error) {
+                    notify({ tone: "blocked", title: "Wallet setup failed", detail: errorText(error) });
+                  }
+                })
+              }
+            >
+              Set up wallet
+            </Button>
+          </div>
+        )}
+        {(own ? role === "ofw" || iAmRecipient : role === "family" || role === "ofw") && (
           <div className="flex gap-2">
             <input className="field" inputMode="decimal" placeholder="Amount (USDC)" value={amount} onChange={(e) => setAmount(e.target.value)} aria-label={`Amount for ${jarLabel(jar.kind)}`} />
             {role === "family" && passkeyRecipient && (
@@ -178,11 +211,11 @@ function JarCard({ jar, share, level }: { jar: Jar; share: number; level: number
                 <Fingerprint className="size-4" /> Claim
               </Button>
             )}
-            {role === "family" && !passkeyRecipient && (
+            {(own ? iAmRecipient : role === "family" && !passkeyRecipient) && (
               <Button
                 variant="action"
                 busy={busy === "claim"}
-                disabled={!units || busy !== null || !config?.demoControls}
+                disabled={!units || busy !== null || !canSign}
                 onClick={() => run("claim", () => act("claim_from_jar", { jarId: jar.id, amount: units!.toString() }, `Claimed ${amount} USDC from ${jarLabel(jar.kind)}`))}
               >
                 Claim
@@ -192,7 +225,7 @@ function JarCard({ jar, share, level }: { jar: Jar; share: number; level: number
               <Button
                 variant="action"
                 busy={busy === "deposit"}
-                disabled={!units || busy !== null || !config?.demoControls}
+                disabled={!units || busy !== null || !canSign}
                 onClick={() => run("deposit", () => act("deposit_to_jar", { jarId: jar.id, amount: units!.toString() }, `Deposited ${amount} USDC via ${jar.address.slice(0, 6)}…`))}
               >
                 <ArrowDownToLine className="size-4" /> Deposit
@@ -205,7 +238,31 @@ function JarCard({ jar, share, level }: { jar: Jar; share: number; level: number
           <Button size="sm" variant="ghost" onClick={() => setQrOpen(true)}>
             <QrCode className="size-3.5" /> Store QR
           </Button>
-          {role === "ofw" && wallet && !passkeyRecipient && (
+          {own && role === "ofw" && members.length > 1 && (
+            <label className="flex items-center gap-2 text-[13px] text-fg-3">
+              Pays out to
+              <select
+                className="field h-8 w-auto py-0 text-[13px]"
+                value={members.some((m) => m.address === jar.recipient) ? jar.recipient : ""}
+                disabled={busy !== null}
+                onChange={(e) => {
+                  const recipient = e.target.value;
+                  if (!recipient || recipient === jar.recipient) return;
+                  const who = nameOf(recipient) ?? "them";
+                  void run("link", () => act("set_jar_recipient", { jarId: jar.id, recipient }, `${jarLabel(jar.kind)} now pays out to ${who}`));
+                }}
+              >
+                {!members.some((m) => m.address === jar.recipient) && <option value="">Someone else</option>}
+                {members.map((m) => (
+                  <option key={m.address} value={m.address}>
+                    {m.name || `${m.address.slice(0, 4)}…${m.address.slice(-4)}`}
+                    {m.address === account?.address ? " (you)" : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {!own && role === "ofw" && wallet && !passkeyRecipient && (
             <Button
               size="sm"
               variant="ghost"
@@ -217,8 +274,9 @@ function JarCard({ jar, share, level }: { jar: Jar; share: number; level: number
               <Link2 className="size-3.5" /> Link passkey wallet
             </Button>
           )}
-          {role === "cosigner" && <span className="text-xs text-fg-3">Co-signers approve emergency overrides from Overrides.</span>}
-          {(role === "ofw" || (role === "family" && !passkeyRecipient)) && <DemoKeyBadge className="ml-auto" />}
+          {role === "cosigner" && !iAmRecipient && <span className="text-xs text-fg-3">Co-signers approve emergency moves under Requests.</span>}
+          {own && role === "family" && !iAmRecipient && <span className="text-xs text-fg-3">The OFW sender picks who each jar pays out to.</span>}
+          {(own ? role === "ofw" || iAmRecipient : role === "ofw" || (role === "family" && !passkeyRecipient)) && <DemoKeyBadge className="ml-auto" />}
         </div>
       </footer>
 
@@ -282,7 +340,7 @@ function JarShelf({ jars }: { jars: Jar[] }) {
 }
 
 export function Jars() {
-  const { state, role } = useApp();
+  const { state, role, mode } = useApp();
   const jars = state?.jars;
   const [adding, setAdding] = useState(false);
   const isOfw = role === "ofw";
@@ -312,7 +370,7 @@ export function Jars() {
         ) : (
           <div className="card">
             <EmptyState icon={<PiggyBank className="size-4" />} title="No jars yet">
-              The OFW sender sets up the family's jars. Switch to OFW Sender to create them.
+              {mode === "household" ? "The OFW sender sets up the family's jars. They'll show up here." : "The OFW sender sets up the family's jars. Switch to OFW Sender to create them."}
             </EmptyState>
           </div>
         )
@@ -323,6 +381,11 @@ export function Jars() {
             {jars.map((jar) => <JarCard key={jar.id} jar={jar} share={shareOf(jar, jars)} level={levelOf(jar, jars)} />)}
           </div>
         </>
+      )}
+      {mode === "household" && (
+        <div className="mt-5">
+          <HouseholdPanel />
+        </div>
       )}
       <Modal open={adding} onClose={() => setAdding(false)} title="Add jars" width="max-w-3xl">
         <JarSetup onDone={() => setAdding(false)} />

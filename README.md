@@ -4,6 +4,8 @@
 
 An overseas Filipino worker locks USDC and picks the peso rate they want. When a fail-closed, multi-source USD/PHP oracle guard confirms that rate, anyone can trigger the order, and the money splits on-chain into the family's budget jars (Groceries, Tuition, Utilities, Emergency), each with its own CAP-84 `W...` address. Family members get encrypted receipts and one-time override requests, and every transfer carries a Travel-Rule attestation hash. No personal data ever goes on-chain.
 
+Every person has their own account. The OFW sender, each family member and each co-signer log in on their own phone (passkey wallet or a one-tap Testnet account) and sign their own actions. Each OFW household gets its **own vault contract**, deployed when they sign up.
+
 Built for **Stellar Hacks: Full Orbit** (Protocol 30 "Bell"). Everything runs on **Testnet with test tokens only**.
 
 ---
@@ -63,6 +65,18 @@ Open **http://localhost:5173**. `npm run dev` starts the API (`:8787`) and the w
 
 Out of the box the app reads the **live Testnet deployment above** (balances, jars, orders, oracle rate). Signing is off, because a fresh clone has no keys.
 
+### Accounts and households (needs the server's Testnet keys)
+
+With the keys from `scripts/deploy-testnet.sh` in place:
+
+1. On the landing page, tap **Create my account**: either a **Quick test account** (one tap) or a **Passkey wallet**.
+2. Enter a first name, tap **Get 100 TUSDC**, then **I send money home**. The server deploys your family's own `rate_jar_vault` (about 10 seconds), with you as owner.
+3. On **Family Jars**, describe your jars in one line and create them. You sign each one yourself.
+4. Tap **Invite family** or **Invite co-signer** and open the link (or scan the QR) in another browser or phone. That person makes their own account and joins.
+5. As the OFW, pick each jar's **Pays out to** person, and **Save co-signers** once two have joined. The family member can now claim from their jar and ask to move money. The two co-signers approve emergency moves 2-of-2, each from their own device.
+
+**Explore the demo family** opens the shared demo vault with the role switcher and Demo Testnet Keys, as before; the Judge Playground always uses it.
+
 ### Run the Judge Playground on your own deployment
 
 The proofs sign real Testnet transactions, so they need keys. The deploy script creates and Friendbot-funds its own Testnet identities in your Stellar CLI keystore (never in a file), deploys fresh contracts, and writes their public IDs to `deployments/testnet.json`.
@@ -118,9 +132,11 @@ OFW sender ──create_order──▶ rate_jar_vault ──peek_validated_rate�
 |---|---|
 | `contracts/oracle_guard` | Fail-closed USD/PHP guard (SEP-40 + Ed25519 signed relay quotes) |
 | `contracts/rate_jar_vault` | Jars, orders, receipts, overrides, attestation hashes |
-| `server/` | Express + TypeScript + SQLite: FX relays, keeper, RPC error decoder, encrypted blob store, merchant links |
-| `web/` | React 19 + Vite 8 + Tailwind v4: Overview, Family Jars, Receipts, Overrides, merchant upload, Judge Playground |
+| `server/` | Express + TypeScript + SQLite: sessions, households and invites, fee-sponsored user-signed transactions, FX relays, keeper, RPC error decoder, encrypted blob store, merchant links |
+| `web/` | React 19 + Vite 8 + Tailwind v4: landing page, sign-in, onboarding, invite page, Overview, Family Jars, Receipts, Overrides, merchant upload, Judge Playground |
 | `scripts/` | Testnet deploy and smoke test |
+
+**Who signs what.** In your own household, the server builds each vault call with its own key as the transaction source, so it pays the fee. You sign only your Soroban authorization entry in the browser: a quick account with `authorizeEntry`, a passkey wallet with the passkey kit. The server can refuse to submit, but it can't sign for you. It also refuses to queue an action the caller can't sign themselves, except a 2-of-2 co-signer approval, where the second co-signer adds their signature later from their own account.
 
 **What goes on-chain:** amounts, jar ids, enums (tier, category, uploader role), timestamps, and SHA-256 hashes (receipts, notes, bills, attestations). Never names, phone numbers, messages or files. Receipts and notes are encrypted in the browser (AES-256-GCM, per-jar keys) before upload.
 
@@ -154,8 +170,10 @@ Registry build verification (SEP-58) is still a work in progress, so a published
 - **Testnet only, test tokens only.** The live deployment uses **TUSDC**, a test asset issued by the deploy script and labeled as such. `TOKEN_MODE=circle` switches to Circle Testnet USDC. Nothing here moves real money.
 - **Oracle sources.** Reflector Testnet does not publish PHP yet, so the USD/PHP median comes from **two Ed25519-signed relays run by this project's server**, fed by two independent public FX APIs (frankfurter.app / ECB reference rates, and open.er-api.com). Reflector stays registered and counts automatically if it adds PHP. A production version needs independently operated relays.
 - **Simulated triggers.** The ₱95 glitch, the forced ₱64.55 target price, the paused (stale) feed and the one-byte receipt tamper are demo controls. They only work with `ENABLE_DEMO_CONTROLS=true` and are badged **Simulated** in the UI. The bills and invoices the proofs upload are generated test documents.
-- **Demo Testnet Keys.** In demo mode, the server signs as the OFW sender, family member and co-signers using Testnet identities from the local Stellar CLI keystore. Real users would sign with their own passkey wallets.
-- **Smart accounts.** `smart-account-kit` 0.11.1 and the OpenZeppelin stellar-accounts contracts are **unaudited**. Per advisory **GHSA-jpg9-m7w4-c7wc**, RateJar never registers a `C...` contract address as a Delegated signer. The passkey claim path is implemented but was not exercised end-to-end with WebAuthn hardware in this build. The Emergency 2-of-2 rule is enforced by the vault itself, not by the OZ threshold policy, and **no spending-limit policy is installed**, so `SpendingLimitExceeded (#3221)` is not demonstrated; proof 4 shows the vault's own Emergency limit instead.
+- **Demo Testnet Keys.** In the shared demo family only, the server signs as the OFW sender, family member and co-signers using Testnet identities from the local Stellar CLI keystore. In your own household, every action is signed by your own account.
+- **Accounts.** A **Quick test account** is an Ed25519 key generated in the browser and stored in that browser's `localStorage`. It's convenient for judging, not safe for real money, and it's gone if browser storage is cleared. It is badged "Testnet only". Sign-in is a signed challenge; the session is a 24-hour token, and only its SHA-256 is stored. First names, households, members and invites are kept in the server's SQLite database, never on-chain.
+- **Fees.** Fees in your own household are paid by the RateJar server's Testnet key, which also deploys each household's vault and creates new Testnet accounts with Friendbot so their signatures are valid. It is not OpenZeppelin Relayer Channels; the passkey kit's own submissions still use its relayer proxy. **Get 100 TUSDC** mints test tokens from the test issuer, at most once every 10 minutes per account.
+- **Smart accounts.** `smart-account-kit` 0.11.1 and the OpenZeppelin stellar-accounts contracts are **unaudited**. Per advisory **GHSA-jpg9-m7w4-c7wc**, RateJar never registers a `C...` contract address as a Delegated signer. Passkey sign-in and passkey-signed household actions (`signAuthEntry`) are implemented but were **not exercised with WebAuthn hardware** in this build; the quick-account path was tested live end to end. The Emergency 2-of-2 rule is enforced by the vault itself, not by the OZ threshold policy, and **no spending-limit policy is installed**, so `SpendingLimitExceeded (#3221)` is not demonstrated; proof 4 shows the vault's own Emergency limit instead.
 - **Travel Rule.** The attestation is a stub: a signed off-chain record (purpose `FAMILY_SUPPORT`, partner id, hashed parties) whose SHA-256 is stored with the order. It is designed with BSP **Circular No. 1108**, **M-2023-042** and **Circular No. 1206**, and Coins.ph's Nov 19, 2026 self-custody cutoff, in mind. It is not a licensed VASP integration.
 - **Data privacy.** No PII on-chain, in line with the Philippine Data Privacy Act (**R.A. 10173**) and **NPC AO 2020-032**. Delete is a crypto-shred: the server deletes the ciphertext and the browser drops the jar key, while the on-chain hash stays as a meaningless fingerprint.
 - **Receipts.** Revisions are append-only (`replaces_hash`), in the spirit of BIR **RMC No. 98-2026** on e-invoices. Merchant invoices in the demo are simulated.

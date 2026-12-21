@@ -1,9 +1,10 @@
 // UI primitives. Restrained by design: hairline borders, no glow, semantic
 // colour only where it carries meaning.
 
-import { Check, Copy, ExternalLink, KeyRound, X } from "lucide-react";
+import { Check, Copy, ExternalLink, KeyRound, PenLine, X } from "lucide-react";
 import { useEffect, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { shortAddress, shortHash } from "../lib/format";
+import { useApp } from "../lib/store";
 
 type Variant = "primary" | "action" | "secondary" | "ghost" | "danger";
 
@@ -58,12 +59,26 @@ export function Pill({ tone = "neutral", dot, children, className = "" }: { tone
 
 /** Marks anything signed by a server-held Testnet key rather than the user's own wallet. */
 export function DemoKeyBadge({ className = "" }: { className?: string }) {
+  const { mode } = useApp();
+  if (mode !== "demo") return <SignedByYouBadge className={className} />;
   return (
     <span
       title="Signed by a server-held Stellar Testnet key for this role (demo only; enabled by ENABLE_DEMO_CONTROLS)."
       className={`inline-flex h-5 items-center gap-1 rounded border border-pending/30 bg-pending/10 px-1.5 text-[11px] font-medium text-pending ${className}`}
     >
       <KeyRound className="size-3" /> Demo Testnet Key
+    </span>
+  );
+}
+
+/** Marks an action signed by the person's own account (the server only pays the fee). */
+export function SignedByYouBadge({ className = "" }: { className?: string }) {
+  return (
+    <span
+      title="You sign this with your own account in this browser. RateJar only pays the network fee."
+      className={`inline-flex h-5 items-center gap-1 rounded border border-verified/25 bg-verified/10 px-1.5 text-[11px] font-medium text-verified ${className}`}
+    >
+      <PenLine className="size-3" /> Signed by you
     </span>
   );
 }

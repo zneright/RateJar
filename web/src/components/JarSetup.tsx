@@ -22,7 +22,7 @@ import { Button, DemoKeyBadge, Pill } from "./ui";
 const MAX_JARS = 8;
 
 export function JarSetup({ onDone }: { onDone?: () => void }) {
-  const { state, act, config, notify } = useApp();
+  const { state, act, config, notify, canSign } = useApp();
   const existing = state?.jars.length ?? 0;
   const slotsLeft = MAX_JARS - existing;
   const [prompt, setPrompt] = useState("");
@@ -198,7 +198,7 @@ export function JarSetup({ onDone }: { onDone?: () => void }) {
             </div>
             <div className="flex items-center gap-3">
               <DemoKeyBadge />
-              <Button variant="action" busy={progress !== null} disabled={plans.length === 0 || !config?.demoControls} onClick={create}>
+              <Button variant="action" busy={progress !== null} disabled={plans.length === 0 || !canSign} onClick={create}>
                 {progress ?? `Create ${plans.length} jar${plans.length === 1 ? "" : "s"} on-chain`}
               </Button>
             </div>

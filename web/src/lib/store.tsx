@@ -1,10 +1,48 @@
-// App-wide state: active role, server config, the live vault snapshot (polled),
-// FX quotes, the passkey wallet, and a toast queue for transaction results.
+// App-wide state: who is signed in and which household they are looking at,
+// server config, the live vault snapshot (polled), FX quotes, and a toast
+// queue for transaction results.
+//
+// Two modes:
+// - "household": a signed-in person in their own household vault. Every action
+//   is signed with their own account (quick test key or passkey); the server
+//   only pays the fee. Their role comes from their membership.
+// - "demo": the shared demo vault, where the role switcher picks which
+//   server-held Demo Testnet Key signs (badged), for judges and the Playground.
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { api, errorText, type AppConfig, type DemoRole, type FxCurrent, type TxResult, type VaultState } from "./api";
+import {
+  activeAccount,
+  clearSession,
+  onAccountChange,
+  saveSession,
+  session,
+  signEntry,
+  proveChallenge,
+  setActive,
+  upsertAccount,
+  type SavedAccount,
+} from "./account";
+import {
+  api,
+  errorText,
+  setApiVault,
+  type Account,
+  type AppConfig,
+  type DemoRole,
+  type FxCurrent,
+  type Household,
+  type Member,
+  type SigningRequest,
+  type TxResult,
+  type VaultState,
+} from "./api";
+import { setKeyScope } from "./crypto";
 import { loadWallet } from "./explorer";
 import type { PasskeyWallet } from "./stellar";
+
+export type Mode = "landing" | "demo" | "household";
+const MODE_KEY = "ratejar-mode";
+const HOUSEHOLD_KEY = "ratejar-household";
 
 export type Role = "ofw" | "family" | "cosigner";
 
@@ -26,8 +64,36 @@ export interface Toast {
 }
 
 interface AppContextValue {
+  mode: Mode;
+  /** Opens the shared demo household (role switcher, Demo Testnet Keys). */
+  enterDemo: () => void;
+  /** Back to the landing page (signed-out view). */
+  leaveDemo: () => void;
+  /** The signed-in account in this browser, if any. */
+  account: SavedAccount | null;
+  profile: Account | null;
+  households: Household[];
+  household: Household | null;
+  /** My TUSDC balance (stroops as a string), when it can be read. */
+  balance: string | null;
+  /** People in the current household (empty in the demo). */
+  members: Member[];
+  reloadMembers: () => Promise<void>;
+  /** A person's first name in this household, or null. */
+  nameOf: (address: string) => string | null;
+  selectHousehold: (vaultId: string) => void;
+  /** Signs in a saved account (challenge -> signature -> session). */
+  signIn: (account: SavedAccount) => Promise<void>;
+  signOut: () => Promise<void>;
+  /** Re-reads /api/me (after joining or creating a household). */
+  reloadMe: () => Promise<void>;
+  meLoaded: boolean;
+  /** Signs and submits a request someone else started (2-of-2 approvals). */
+  cosign: (request: SigningRequest) => Promise<TxResult | null>;
   role: Role;
   setRole: (role: Role) => void;
+  /** True when actions can be signed: own household, or demo with demo keys on. */
+  canSign: boolean;
   config: AppConfig | null;
   state: VaultState | null;
   stateError: string | null;
@@ -47,7 +113,27 @@ interface AppContextValue {
 const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppProvider({ children }: { children: ReactNode }) {
-  const [role, setRoleState] = useState<Role>(() => (localStorage.getItem("ratejar-role") as Role) || "ofw");
+  const [account, setAccount] = useState<SavedAccount | null>(() => {
+    const a = activeAccount();
+    return a && session(a.address) ? a : null;
+  });
+  const [profile, setProfile] = useState<Account | null>(null);
+  const [balance, setBalance] = useState<string | null>(null);
+  const [members, setMembers] = useState<Member[]>([]);
+  const [households, setHouseholds] = useState<Household[]>([]);
+  const [householdId, setHouseholdId] = useState<string | null>(() => localStorage.getItem(HOUSEHOLD_KEY));
+  const [meLoaded, setMeLoaded] = useState(false);
+  const [demo, setDemo] = useState(() => localStorage.getItem(MODE_KEY) === "demo");
+  const household = households.find((h) => h.vaultId === householdId) ?? households[0] ?? null;
+  const mode: Mode = demo ? "demo" : account ? "household" : "landing";
+  const vaultId = mode === "household" ? (household?.vaultId ?? null) : null;
+
+  // Point the API client and the receipt key store at the vault being shown.
+  setApiVault(vaultId);
+  setKeyScope(vaultId);
+
+  const [demoRole, setDemoRole] = useState<Role>(() => (localStorage.getItem("ratejar-role") as Role) || "ofw");
+  const role: Role = mode === "household" && household ? household.role : demoRole;
   const [config, setConfig] = useState<AppConfig | null>(null);
   const [state, setState] = useState<VaultState | null>(null);
   const [stateError, setStateError] = useState<string | null>(null);
@@ -64,24 +150,136 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const setRole = useCallback((next: Role) => {
     localStorage.setItem("ratejar-role", next);
-    setRoleState(next);
+    setDemoRole(next);
+  }, []);
+
+  useEffect(
+    () =>
+      onAccountChange(() => {
+        const a = activeAccount();
+        setAccount(a && session(a.address) ? a : null);
+      }),
+    [],
+  );
+
+  const reloadMe = useCallback(async () => {
+    const a = activeAccount();
+    if (!a || !session(a.address)) {
+      setProfile(null);
+      setHouseholds([]);
+      setMeLoaded(true);
+      return;
+    }
+    try {
+      const me = await api.me();
+      setProfile(me.account);
+      setHouseholds(me.households);
+      setBalance(me.balance);
+      // Keep the name on the saved-accounts list in step with the profile.
+      if (me.account?.name && me.account.name !== a.name) upsertAccount({ ...a, name: me.account.name });
+    } catch (error) {
+      // A session the server no longer knows: sign out locally.
+      if ((error as { status?: number }).status === 401) {
+        clearSession(a.address);
+        setAccount(null);
+      }
+    } finally {
+      setMeLoaded(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    setMeLoaded(false);
+    void reloadMe();
+  }, [account?.address, reloadMe]);
+
+  const reloadMembers = useCallback(async () => {
+    if (!vaultId) return setMembers([]);
+    try {
+      setMembers((await api.members(vaultId)).members);
+    } catch {
+      setMembers([]);
+    }
+  }, [vaultId]);
+
+  useEffect(() => {
+    void reloadMembers();
+  }, [reloadMembers]);
+
+  const nameOf = useCallback(
+    (address: string) => {
+      const m = members.find((x) => x.address === address);
+      if (!m) return null;
+      return m.address === account?.address ? `${m.name || "You"} (you)` : m.name || null;
+    },
+    [members, account?.address],
+  );
+
+  const selectHousehold = useCallback((id: string) => {
+    localStorage.setItem(HOUSEHOLD_KEY, id);
+    setHouseholdId(id);
+  }, []);
+
+  const signIn = useCallback(async (next: SavedAccount) => {
+    const challenge = await api.authChallenge(next.address);
+    const proof = await proveChallenge(next, challenge);
+    const verified = await api.authVerify(next.address, proof);
+    upsertAccount({ ...next, name: verified.account?.name || next.name });
+    saveSession(next.address, { token: verified.token, expiresAt: verified.expiresAt });
+    setActive(next.address);
+    localStorage.removeItem(MODE_KEY);
+    setDemo(false);
+    setAccount(next);
+  }, []);
+
+  const signOut = useCallback(async () => {
+    const a = activeAccount();
+    await api.logout().catch(() => undefined);
+    if (a) clearSession(a.address);
+    setActive(null);
+    setAccount(null);
+    setProfile(null);
+    setHouseholds([]);
+  }, []);
+
+  const enterDemo = useCallback(() => {
+    localStorage.setItem(MODE_KEY, "demo");
+    setDemo(true);
+  }, []);
+  const leaveDemo = useCallback(() => {
+    localStorage.removeItem(MODE_KEY);
+    setDemo(false);
   }, []);
 
   const refresh = useCallback(async (fresh = false) => {
+    if (mode === "landing" || (mode === "household" && !vaultId)) {
+      // Nothing vault-specific to show yet; keep the public rate fresh.
+      try {
+        setFx(await api.fxCurrent());
+      } catch {
+        /* the landing page shows its own empty state */
+      }
+      return;
+    }
     try {
-      const [nextState, nextFx] = await Promise.all([api.state(fresh), api.fxCurrent()]);
+      const [nextState, nextFx] = await Promise.all([api.state(fresh, vaultId ?? ""), api.fxCurrent()]);
       setState(nextState);
       setFx(nextFx);
       setStateError(null);
     } catch (error) {
       setStateError(errorText(error));
     }
-  }, []);
+  }, [mode, vaultId]);
+
+  useEffect(() => {
+    setState(null);
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), 15_000);
+    return () => window.clearInterval(timer);
+  }, [refresh]);
 
   useEffect(() => {
     api.config().then(setConfig).catch((error) => setStateError(errorText(error)));
-    void refresh();
-    const timer = window.setInterval(() => void refresh(), 15_000);
     // Only pull in the wallet SDK if this browser has a stored passkey session.
     if (localStorage.getItem("ratejar-passkey") === "1") {
       loadWallet()
@@ -89,8 +287,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         .then(setWallet)
         .catch(() => setWallet(null));
     }
-    return () => window.clearInterval(timer);
-  }, [refresh]);
+  }, [setWallet]);
 
   const dismiss = useCallback((id: number) => setToasts((all) => all.filter((t) => t.id !== id)), []);
 
@@ -103,9 +300,38 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [dismiss],
   );
 
+  /** Signs my auth entries in a request; returns the result once everyone has signed. */
+  const signMine = useCallback(
+    async (request: SigningRequest): Promise<TxResult | "waiting"> => {
+      if (!account || !config) throw new Error("Sign in first");
+      let result: TxResult | undefined;
+      for (const entry of request.entries.filter((e) => e.address === account.address && !e.signed)) {
+        const signed = await signEntry(account, entry.xdr, request.validUntil, config.networkPassphrase);
+        const outcome = await api.txSign(request.id, signed);
+        result = outcome.result;
+      }
+      return result ?? "waiting";
+    },
+    [account, config],
+  );
+
   const act = useCallback(
     async (method: string, args: Record<string, unknown>, success: string, roleOverride?: Role) => {
       try {
+        if (mode === "household") {
+          if (!vaultId) throw new Error("Set up or join a household first");
+          const prepared = await api.txPrepare(vaultId, method, args);
+          const result = "submitted" in prepared ? prepared : await signMine(prepared);
+          if (result === "waiting") {
+            notify({ tone: "pending", title: "Signed. Waiting for the other co-signer", detail: "They'll see it under Requests." });
+            return null;
+          }
+          notify({ tone: "verified", title: success, href: result.url, detail: result.hash });
+          await Promise.all([refresh(true), reloadMe()]);
+          // Testnet RPC nodes can trail the ledger the tx landed in by a moment; read once more.
+          window.setTimeout(() => void refresh(true), 4_000);
+          return result;
+        }
         const result = await api.demoAct(ROLE_TO_DEMO[roleOverride ?? role], method, args);
         notify({ tone: "verified", title: success, href: result.url, detail: result.hash, demoSigner: true });
         await refresh(true);
@@ -115,11 +341,48 @@ export function AppProvider({ children }: { children: ReactNode }) {
         return null;
       }
     },
-    [notify, refresh, role],
+    [mode, vaultId, signMine, notify, refresh, reloadMe, role],
+  );
+
+  const cosign = useCallback(
+    async (request: SigningRequest) => {
+      try {
+        const result = await signMine(request);
+        if (result === "waiting") {
+          notify({ tone: "pending", title: "Signed. Still waiting for another signature" });
+          return null;
+        }
+        notify({ tone: "verified", title: "Approved by both co-signers", href: result.url, detail: result.hash });
+        await refresh(true);
+        return result;
+      } catch (error) {
+        notify({ tone: "blocked", title: "Transaction rejected", detail: errorText(error) });
+        return null;
+      }
+    },
+    [signMine, notify, refresh],
   );
 
   const value = useMemo(
     () => ({
+      mode,
+      enterDemo,
+      leaveDemo,
+      account,
+      profile,
+      households,
+      household,
+      balance,
+      members,
+      reloadMembers,
+      nameOf,
+      selectHousehold,
+      signIn,
+      signOut,
+      reloadMe,
+      meLoaded,
+      cosign,
+      canSign: mode === "household" || Boolean(config?.demoControls),
       role,
       setRole,
       config,
@@ -136,7 +399,39 @@ export function AppProvider({ children }: { children: ReactNode }) {
       judgeOpen,
       setJudgeOpen,
     }),
-    [role, setRole, config, state, stateError, fx, refresh, wallet, setWallet, toasts, notify, dismiss, act, judgeOpen],
+    [
+      mode,
+      enterDemo,
+      leaveDemo,
+      account,
+      profile,
+      households,
+      household,
+      balance,
+      members,
+      reloadMembers,
+      nameOf,
+      selectHousehold,
+      signIn,
+      signOut,
+      reloadMe,
+      meLoaded,
+      cosign,
+      role,
+      setRole,
+      config,
+      state,
+      stateError,
+      fx,
+      refresh,
+      wallet,
+      setWallet,
+      toasts,
+      notify,
+      dismiss,
+      act,
+      judgeOpen,
+    ],
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

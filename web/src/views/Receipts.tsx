@@ -25,7 +25,7 @@ const verify = verifyReceipt;
 // ----- Upload -------------------------------------------------------------------
 
 function UploadForm({ replaces, onDone }: { replaces?: ReceiptMeta; onDone: () => void }) {
-  const { state, act, notify, config } = useApp();
+  const { state, act, notify, config, canSign } = useApp();
   const jars = state?.jars ?? [];
   const [jarId, setJarId] = useState(replaces?.jar_id ?? jars[0]?.id ?? 1);
   const [category, setCategory] = useState<Category>(replaces?.category ?? defaultCategory(jars[0]?.kind ?? ""));
@@ -112,7 +112,7 @@ function UploadForm({ replaces, onDone }: { replaces?: ReceiptMeta; onDone: () =
       </label>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <DemoKeyBadge />
-        <Button variant="primary" busy={step !== null} disabled={!file || units === null || !config?.demoControls} onClick={submit}>
+        <Button variant="primary" busy={step !== null} disabled={!file || units === null || !canSign} onClick={submit}>
           <Lock className="size-4" /> {step ?? "Lock & save"}
         </Button>
       </div>

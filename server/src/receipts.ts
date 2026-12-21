@@ -35,6 +35,7 @@ export class ReceiptError extends Error {
 
 export interface ReceiptRow {
   hash: string;
+  vault_id: string | null;
   jar_id: number;
   category: Category;
   role: Role;
@@ -57,6 +58,8 @@ export function isCategory(value: unknown): value is Category {
 
 export interface StoreInput {
   ciphertext: Uint8Array;
+  /** Household vault; the demo vault when omitted. */
+  vaultId?: string;
   jarId: number;
   category: Category;
   role: Role;
@@ -87,10 +90,11 @@ export async function storeReceipt(input: StoreInput): Promise<ReceiptRow> {
 
   await blobs.put(hash, ciphertext);
   db.prepare(
-    `INSERT INTO receipts (hash, jar_id, category, role, amount_hint, replaces_hash, size, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO receipts (hash, vault_id, jar_id, category, role, amount_hint, replaces_hash, size, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     hash,
+    input.vaultId ?? config.contracts.vault,
     input.jarId,
     input.category,
     input.role,
@@ -106,9 +110,17 @@ export function getReceipt(hash: string): ReceiptRow | undefined {
   return db.prepare("SELECT * FROM receipts WHERE hash = ?").get(hash) as ReceiptRow | undefined;
 }
 
-export function listReceipts(filter: { jarId?: number; category?: Category }): ReceiptRow[] {
+export function listReceipts(filter: { vaultId?: string; jarId?: number; category?: Category }): ReceiptRow[] {
   const clauses: string[] = [];
   const params: (string | number)[] = [];
+  const vaultId = filter.vaultId ?? config.contracts.vault;
+  // Rows stored before Phase 7 have no vault and belong to the demo vault.
+  if (vaultId === config.contracts.vault) {
+    clauses.push("(vault_id = ? OR vault_id IS NULL)");
+  } else {
+    clauses.push("vault_id = ?");
+  }
+  params.push(vaultId);
   if (filter.jarId !== undefined) {
     clauses.push("jar_id = ?");
     params.push(filter.jarId);

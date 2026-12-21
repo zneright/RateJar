@@ -86,7 +86,85 @@ db.exec(`
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
   );
+
+  -- Accounts: a G... key (quick test account) or a C... passkey smart wallet.
+  -- The first name is the only personal detail, kept here and never on-chain.
+  CREATE TABLE IF NOT EXISTS accounts (
+    address    TEXT PRIMARY KEY,
+    kind       TEXT    NOT NULL,            -- local | passkey
+    name       TEXT    NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS sessions (
+    token_hash TEXT PRIMARY KEY,            -- SHA-256 of the bearer token; the token itself is never stored
+    address    TEXT    NOT NULL,
+    expires_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS auth_challenges (
+    address    TEXT PRIMARY KEY,
+    challenge  TEXT    NOT NULL,            -- random message (local) or unsigned auth entry XDR (passkey)
+    expires_at INTEGER NOT NULL
+  );
+
+  -- One vault per OFW household.
+  CREATE TABLE IF NOT EXISTS households (
+    vault_id   TEXT PRIMARY KEY,
+    owner      TEXT    NOT NULL,
+    name       TEXT    NOT NULL,
+    deploy_tx  TEXT,
+    created_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS members (
+    vault_id  TEXT    NOT NULL,
+    address   TEXT    NOT NULL,
+    role      TEXT    NOT NULL,             -- ofw | family | cosigner
+    joined_at INTEGER NOT NULL,
+    PRIMARY KEY (vault_id, address)
+  );
+
+  CREATE TABLE IF NOT EXISTS invites (
+    token_hash TEXT PRIMARY KEY,            -- SHA-256 of the invite token
+    vault_id   TEXT    NOT NULL,
+    role       TEXT    NOT NULL,            -- family | cosigner
+    created_by TEXT    NOT NULL,
+    expires_at INTEGER NOT NULL,
+    used_by    TEXT,
+    used_at    INTEGER
+  );
+
+  -- Vault calls waiting for user signatures (more than one for 2-of-2 approvals).
+  CREATE TABLE IF NOT EXISTS signing_requests (
+    id          TEXT PRIMARY KEY,
+    vault_id    TEXT    NOT NULL,
+    method      TEXT    NOT NULL,
+    summary     TEXT    NOT NULL,           -- plain-language description for the other signer
+    op_xdr      TEXT    NOT NULL,           -- invokeHostFunction op with unsigned auth entries
+    needs       TEXT    NOT NULL,           -- JSON array of addresses that must sign
+    signed      TEXT    NOT NULL DEFAULT '{}', -- JSON map address -> signed auth entry XDR
+    valid_until INTEGER NOT NULL,           -- ledger the signatures expire at
+    created_by  TEXT    NOT NULL,
+    created_at  INTEGER NOT NULL,
+    status      TEXT    NOT NULL DEFAULT 'pending', -- pending | submitted | failed | expired
+    tx_hash     TEXT,
+    error       TEXT
+  );
+
+  CREATE TABLE IF NOT EXISTS faucet_log (
+    address    TEXT    NOT NULL,
+    created_at INTEGER NOT NULL
+  );
 `);
+
+// Per-household columns on tables created before Phase 7.
+function addColumn(table: string, column: string, type: string): void {
+  const columns = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+  if (!columns.some((c) => c.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+}
+addColumn("receipts", "vault_id", "TEXT");
+addColumn("merchant_links", "vault_id", "TEXT");
 
 export function nowSeconds(): number {
   return Math.floor(Date.now() / 1000);

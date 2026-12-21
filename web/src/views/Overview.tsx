@@ -157,7 +157,7 @@ function HowItWorks() {
 // ----- Create order -----------------------------------------------------------
 
 function CreateOrderForm({ midRate, onTarget }: { midRate: bigint | null; onTarget: (rate: bigint | null) => void }) {
-  const { state, act, role, config, notify } = useApp();
+  const { state, act, role, config, notify, canSign, mode } = useApp();
   const jars = state?.jars ?? [];
   const [amount, setAmount] = useState("10");
   const [target, setTarget] = useState("");
@@ -234,7 +234,7 @@ function CreateOrderForm({ midRate, onTarget }: { midRate: bigint | null; onTarg
   };
 
   if (role !== "ofw") {
-    return <RoleNote>Only the OFW sender sends money. Tap <strong className="text-fg">OFW Sender</strong> at the top to try it.</RoleNote>;
+    return mode === "household" ? <RoleNote>Only the family member abroad (the OFW sender) sends money. You'll see each padala here when it lands in your jars.</RoleNote> : <RoleNote>Only the OFW sender sends money. Tap <strong className="text-fg">OFW Sender</strong> at the top to try it.</RoleNote>;
   }
 
   return (
@@ -317,7 +317,7 @@ function CreateOrderForm({ midRate, onTarget }: { midRate: bigint | null; onTarg
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <DemoKeyBadge />
-        <Button type="submit" variant="action" className="w-full sm:w-auto" busy={busy} disabled={!valid || !config?.demoControls}>
+        <Button type="submit" variant="action" className="w-full sm:w-auto" busy={busy} disabled={!valid || !canSign}>
           Lock money &amp; wait for my rate
         </Button>
       </div>
@@ -453,7 +453,7 @@ function OrdersTable() {
 // ----- Page ------------------------------------------------------------------------
 
 export function Overview() {
-  const { fx, state, config } = useApp();
+  const { fx, state, config, canSign } = useApp();
   const [target, setTarget] = useState<bigint | null>(null);
 
   const relayRates = useMemo(() => (fx?.relays ?? []).filter((q) => !q.simulated).map((q) => BigInt(q.rate)), [fx]);
@@ -469,7 +469,7 @@ export function Overview() {
         description="Send money home when the peso rate is good. Pick the rate you want; when it comes, the money drops into your family's jars by itself."
         action={
           config?.contracts.vault && (
-            <a href={explorer.contract(config.contracts.vault.id)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[13px] text-fg-2 hover:text-fg">
+            <a href={explorer.contract(state?.vault.id ?? config.contracts.vault.id)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[13px] text-fg-2 hover:text-fg">
               Vault on Stellar Expert <ArrowUpRight className="size-3.5" />
             </a>
           )

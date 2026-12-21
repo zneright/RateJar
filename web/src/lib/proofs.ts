@@ -27,6 +27,9 @@ export interface ProofContext {
 
 export type ProofResult = { passed: boolean; tamperedHash?: string };
 
+/** The Judge Playground always runs on the shared demo vault. */
+const DEMO = "";
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const errorName = (error: unknown) => (error instanceof ApiError ? error.decoded?.name : undefined);
@@ -61,7 +64,7 @@ async function expectRejected(ctx: ProofContext, label: string, expected: string
 }
 
 async function fresh(): Promise<VaultState> {
-  return api.state(true);
+  return api.state(true, DEMO);
 }
 
 function evenSplits(jars: Jar[]) {
@@ -102,7 +105,7 @@ async function createOrder(
 async function triggerOrRead(ctx: ProofContext, orderId: number, label: string): Promise<Order | null> {
   const i = ctx.push({ label, status: "running" });
   try {
-    const res = await api.triggerOrder(orderId);
+    const res = await api.triggerOrder(orderId, DEMO);
     ctx.update(i, { status: "ok", href: res.url, detail: `Outcome: ${res.outcome ?? "done"}` });
   } catch (error) {
     // #13 is shared with the token contract, so the decoder may name it
@@ -201,7 +204,7 @@ export async function proofSpikeBlocked(ctx: ProofContext): Promise<ProofResult>
       fallback: "Refund",
     });
     const blocked = await expectRejected(ctx, "Trigger during the glitch: guard must refuse", ["RateOutOfBounds", "OracleJumpTooHigh", "OracleDeviationTooHigh", "InsufficientSources", "StalePrice", "OracleUnavailable"], () =>
-      api.triggerOrder(orderId!),
+      api.triggerOrder(orderId!, DEMO),
     );
     await tx(ctx, "Cancel the test order: 100% refunded", "owner", "cancel_order", { orderId });
     orderId = null;
@@ -285,13 +288,13 @@ export async function proofOverCap(ctx: ProofContext): Promise<ProofResult> {
 
 export async function proofTamper(ctx: ProofContext): Promise<ProofResult> {
   const state = await fresh();
-  let { receipts } = await api.receipts();
+  let { receipts } = await api.receipts({}, DEMO);
   let receipt = receipts.find((r) => !r.shredded_at && r.onchain_tx && r.tampered_offset === null);
   if (!receipt) {
     const jar = state.jars[0];
     if (!jar) throw new Error("Create jars first (Family Jars).");
     const enc = await encryptForJar(jar.id, await simulatedBill("500.00"));
-    await api.uploadReceipt(enc.ciphertext, enc.hash, { jarId: jar.id, category: "UTILITIES", amountHint: "0" });
+    await api.uploadReceipt(enc.ciphertext, enc.hash, { jarId: jar.id, category: "UTILITIES", amountHint: "0" }, DEMO);
     const rec = await tx(ctx, "Upload a simulated bill and record its fingerprint", "family", "record_receipt", {
       jarId: jar.id,
       hash: enc.hash,
@@ -300,7 +303,7 @@ export async function proofTamper(ctx: ProofContext): Promise<ProofResult> {
       replacesHash: null,
     });
     await api.markOnchain(enc.hash, rec.hash);
-    ({ receipts } = await api.receipts());
+    ({ receipts } = await api.receipts({}, DEMO));
     receipt = receipts.find((r) => r.hash === enc.hash)!;
   }
 
@@ -323,7 +326,7 @@ export async function proofTamper(ctx: ProofContext): Promise<ProofResult> {
 export async function restoreTamper(ctx: ProofContext, hash: string): Promise<boolean> {
   const i = ctx.push({ label: "Restore the original byte", status: "running", simulated: true });
   await api.demoTamper(hash);
-  const v = await verifyReceipt({ hash, shredded_at: null });
+  const v = await verifyReceipt({ hash, shredded_at: null, vault_id: null });
   ctx.update(i, { status: v.status === "verified" ? "ok" : "failed", detail: v.status === "verified" ? "Verified On-Chain again" : v.status });
   return v.status === "verified";
 }
@@ -350,7 +353,7 @@ export async function proofOverride(ctx: ProofContext): Promise<ProofResult> {
   const tgtBefore = BigInt(state.jars.find((j) => j.id === target.id)!.balance);
 
   const bill = await encryptForJar(source.id, await simulatedBill(OVERRIDE_PHP.toLocaleString() + ".00"));
-  await api.uploadReceipt(bill.ciphertext, bill.hash, { jarId: source.id, category: "UTILITIES", amountHint: amount.toString() });
+  await api.uploadReceipt(bill.ciphertext, bill.hash, { jarId: source.id, category: "UTILITIES", amountHint: amount.toString() }, DEMO);
   const rec = await tx(ctx, "Family attaches an encrypted bill (simulated) and records its fingerprint", "family", "record_receipt", {
     jarId: source.id,
     hash: bill.hash,

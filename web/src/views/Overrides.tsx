@@ -2,7 +2,7 @@ import { ArrowRight, Check, Clock, FileText, ShieldCheck, X } from "lucide-react
 import { useEffect, useState } from "react";
 import { PageHeader } from "../components/Shell";
 import { Button, Card, DemoKeyBadge, EmptyState, Field, Modal, Pill, RoleNote, Skeleton, type Tone } from "../components/ui";
-import { api, errorText, type Jar, type OverrideRequest } from "../lib/api";
+import { api, errorText, type Jar, type OverrideRequest, type SigningRequest } from "../lib/api";
 import { decrypt, encryptForJar, encryptNote } from "../lib/crypto";
 import { formatCountdown, formatTime, formatUsdc, parseAmount } from "../lib/format";
 import { defaultCategory, jarLabel, jarName } from "../lib/jars";
@@ -19,7 +19,7 @@ const STATUS_TONE: Record<OverrideRequest["status"], Tone> = {
 // ----- Request form (Family) ------------------------------------------------------
 
 function RequestForm() {
-  const { state, act, notify, config } = useApp();
+  const { state, act, notify, config, canSign } = useApp();
   const jars = state?.jars ?? [];
   const [source, setSource] = useState(jars.find((j) => j.tier === "Emergency")?.id ?? jars[0]?.id ?? 1);
   const [target, setTarget] = useState(jars.find((j) => j.kind === "Utilities")?.id ?? jars[1]?.id ?? 2);
@@ -124,7 +124,7 @@ function RequestForm() {
       )}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <DemoKeyBadge />
-        <Button variant="primary" busy={step !== null} disabled={!valid || !config?.demoControls} onClick={submit}>
+        <Button variant="primary" busy={step !== null} disabled={!valid || !canSign} onClick={submit}>
           {step ?? "Send request"}
         </Button>
       </div>
@@ -228,7 +228,7 @@ function PourPreview({ from, to, amount }: { from: Jar; to: Jar; amount: bigint 
 }
 
 function QueueRow({ request }: { request: OverrideRequest }) {
-  const { role, state, act, config } = useApp();
+  const { role, state, act, config, canSign } = useApp();
   const now = useNow(1000);
   const [busy, setBusy] = useState<string | null>(null);
   const [detail, setDetail] = useState(false);
@@ -276,20 +276,20 @@ function QueueRow({ request }: { request: OverrideRequest }) {
         <Button size="sm" variant="ghost" onClick={() => setDetail(true)}>Details</Button>
         {pending && role === "ofw" && (
           <>
-            <Button size="sm" variant="danger" busy={busy === "decline"} disabled={busy !== null || !config?.demoControls} onClick={() => run("decline", "decline_override", `Override #${request.id} declined`)}>
+            <Button size="sm" variant="danger" busy={busy === "decline"} disabled={busy !== null || !canSign} onClick={() => run("decline", "decline_override", `Override #${request.id} declined`)}>
               <X className="size-3.5" /> No
             </Button>
-            <Button size="sm" variant="action" busy={busy === "approve"} disabled={busy !== null || !config?.demoControls} onClick={() => run("approve", "approve_override", `Override #${request.id} approved — executed once`)}>
+            <Button size="sm" variant="action" busy={busy === "approve"} disabled={busy !== null || !canSign} onClick={() => run("approve", "approve_override", `Override #${request.id} approved — executed once`)}>
               <Check className="size-3.5" /> Yes, move it once
             </Button>
           </>
         )}
         {pending && role === "cosigner" && cosignerCanApprove && (
           <>
-            <Button size="sm" variant="danger" busy={busy === "decline"} disabled={busy !== null || !config?.demoControls} onClick={() => run("decline", "decline_override", `Override #${request.id} declined`)}>
+            <Button size="sm" variant="danger" busy={busy === "decline"} disabled={busy !== null || !canSign} onClick={() => run("decline", "decline_override", `Override #${request.id} declined`)}>
               <X className="size-3.5" /> No
             </Button>
-            <Button size="sm" variant="action" busy={busy === "approve"} disabled={busy !== null || !config?.demoControls} onClick={() => run("approve", "approve_override", `Override #${request.id} approved 2-of-2`)}>
+            <Button size="sm" variant="action" busy={busy === "approve"} disabled={busy !== null || !canSign} onClick={() => run("approve", "approve_override", `Override #${request.id} approved 2-of-2`)}>
               <Check className="size-3.5" /> Yes (both co-signers)
             </Button>
           </>
@@ -301,8 +301,63 @@ function QueueRow({ request }: { request: OverrideRequest }) {
   );
 }
 
+/** Approvals another co-signer started that still need my signature. */
+function WaitingForMe() {
+  const { household, account, cosign, state } = useApp();
+  const [requests, setRequests] = useState<SigningRequest[]>([]);
+  const [busy, setBusy] = useState<string | null>(null);
+  const vaultId = household?.vaultId;
+
+  useEffect(() => {
+    if (!vaultId) return;
+    let live = true;
+    const load = () => api.txPending(vaultId).then((r) => live && setRequests(r.requests), () => undefined);
+    void load();
+    const timer = window.setInterval(load, 10_000);
+    return () => {
+      live = false;
+      window.clearInterval(timer);
+    };
+  }, [vaultId, state?.fetchedAt]);
+
+  const mine = requests.filter((r) => r.entries.some((e) => e.address === account?.address && !e.signed));
+  const theirs = requests.filter((r) => r.createdBy === account?.address && !mine.includes(r));
+  if (mine.length === 0 && theirs.length === 0) return null;
+  return (
+    <div className="space-y-2 border-b border-line bg-pending/5 px-6 py-4">
+      {mine.map((r) => (
+        <div key={r.id} className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-cell text-fg-2">
+            <span className="font-medium text-pending">Needs your signature: </span>
+            {r.summary}
+          </p>
+          <Button
+            size="sm"
+            variant="action"
+            busy={busy === r.id}
+            disabled={busy !== null}
+            onClick={async () => {
+              setBusy(r.id);
+              await cosign(r);
+              setRequests((all) => all.filter((x) => x.id !== r.id));
+              setBusy(null);
+            }}
+          >
+            <Check className="size-3.5" /> Add my signature
+          </Button>
+        </div>
+      ))}
+      {theirs.map((r) => (
+        <p key={r.id} className="text-cell text-fg-3">
+          <Clock className="mr-1 inline size-3.5" /> Waiting for the other co-signer: {r.summary}
+        </p>
+      ))}
+    </div>
+  );
+}
+
 export function Overrides() {
-  const { role, state } = useApp();
+  const { role, state, mode } = useApp();
   const overrides = state?.overrides;
   const pending = overrides?.filter((o) => o.status === "Pending") ?? [];
 
@@ -314,18 +369,36 @@ export function Overrides() {
       />
       <div className="grid gap-5 xl:grid-cols-[1fr_1.3fr]">
         <Card title="Ask to move money">
-          {role === "family" ? <RequestForm /> : <RoleNote>Family members request overrides. Switch to <strong className="text-fg">Family Member</strong> to file one.</RoleNote>}
+          {role === "family" ? (
+            <RequestForm />
+          ) : (
+            <RoleNote>
+              {mode === "household" ? (
+                "Family members ask to move money. Their requests show up here for you to answer."
+              ) : (
+                <>
+                  Family members request overrides. Switch to <strong className="text-fg">Family Member</strong> to file one.
+                </>
+              )}
+            </RoleNote>
+          )}
         </Card>
         <Card
           title="Requests to answer"
           padded={false}
           action={<span className="text-label text-fg-3"><span className="num">{pending.length}</span> pending</span>}
         >
-          {role === "cosigner" && (
+          {role === "cosigner" && mode === "demo" && (
             <div className="border-b border-line px-6 py-3 text-xs text-fg-3">
               Signing as both registered co-signers in one transaction (2-of-2), Emergency jar only.
             </div>
           )}
+          {role === "cosigner" && mode === "household" && (
+            <div className="border-b border-line px-6 py-3 text-xs text-fg-3">
+              Emergency jar only. You say yes first, then the other co-signer adds their signature from their own phone.
+            </div>
+          )}
+          {mode === "household" && <WaitingForMe />}
           {!overrides ? (
             <div className="space-y-3 p-6">{[0, 1].map((i) => <Skeleton key={i} className="h-12 w-full" />)}</div>
           ) : overrides.length === 0 ? (

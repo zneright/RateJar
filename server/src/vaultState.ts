@@ -108,8 +108,7 @@ async function range<T>(count: number, load: (id: bigint) => Promise<T>, limit =
   return Promise.all(ids.map(load));
 }
 
-async function loadSnapshot() {
-  const vault = config.contracts.vault;
+async function loadSnapshot(vault: string) {
   const guard = config.contracts.oracleGuard;
   const [vaultConfig, jars, cosigners, orderCount, overrideCount, lastAccepted] = await Promise.all([
     query<{ owner: string; token: string; frozen: boolean; receipt_recorder: string }>(vault, "config"),
@@ -146,30 +145,37 @@ async function loadSnapshot() {
   };
 }
 
-let cached: { at: number; value: VaultSnapshot } | null = null;
-let inflight: Promise<VaultSnapshot> | null = null;
+const cache = new Map<string, { at: number; value: VaultSnapshot }>();
+const inflight = new Map<string, Promise<VaultSnapshot>>();
 
-/** Cached for 4 seconds; `fresh` bypasses the cache after a write. */
-export async function vaultSnapshot(fresh = false): Promise<VaultSnapshot | null> {
-  if (!contractsConfigured()) return null;
-  if (!fresh && cached && Date.now() - cached.at < 4_000) return cached.value;
+/** Cached for 4 seconds per vault; `fresh` bypasses the cache after a write. */
+export async function vaultSnapshot(fresh = false, vaultId = config.contracts.vault): Promise<VaultSnapshot | null> {
+  if (!contractsConfigured() || !vaultId) return null;
+  const hit = cache.get(vaultId);
+  if (!fresh && hit && Date.now() - hit.at < 4_000) return hit.value;
   // A fresh read must not join a load that started before the caller's write.
-  const load = fresh
-    ? loadSnapshot()
-    : (inflight ??= loadSnapshot().finally(() => {
-        inflight = null;
-      }));
+  let load: Promise<VaultSnapshot>;
+  if (fresh) load = loadSnapshot(vaultId);
+  else {
+    load =
+      inflight.get(vaultId) ??
+      loadSnapshot(vaultId).finally(() => {
+        inflight.delete(vaultId);
+      });
+    inflight.set(vaultId, load);
+  }
   const value = await load;
-  cached = { at: Date.now(), value };
+  cache.set(vaultId, { at: Date.now(), value });
   return value;
 }
 
-export function invalidateSnapshot(): void {
-  cached = null;
+export function invalidateSnapshot(vaultId?: string): void {
+  if (vaultId) cache.delete(vaultId);
+  else cache.clear();
 }
 
 /** On-chain receipt record for a hash, or null when none is recorded. */
-export async function onchainReceipt(hash: string) {
+export async function onchainReceipt(hash: string, vaultId = config.contracts.vault) {
   const record = await query<{
     jar_id: bigint;
     amount_hint: bigint;
@@ -178,7 +184,7 @@ export async function onchainReceipt(hash: string) {
     replaces_hash?: Uint8Array | null;
     superseded_by?: Uint8Array | null;
     recorded_ts: bigint;
-  } | null>(config.contracts.vault, "receipt", { hash: Buffer.from(hash, "hex") });
+  } | null>(vaultId, "receipt", { hash: Buffer.from(hash, "hex") }).catch(() => null);
   if (!record) return null;
   return {
     hash,

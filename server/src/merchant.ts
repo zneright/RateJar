@@ -31,6 +31,7 @@ function tokenHash(token: string): string {
 
 interface LinkRow {
   token_hash: string;
+  vault_id: string | null;
   jar_id: number;
   category: Category;
   expires_at: number;
@@ -39,15 +40,15 @@ interface LinkRow {
   receipt_hash: string | null;
 }
 
-export function createLink(jarId: number, category: Category, ttlMinutes: number) {
+export function createLink(jarId: number, category: Category, ttlMinutes: number, vaultId = config.contracts.vault) {
   if (!Number.isInteger(jarId) || jarId < 1) throw new ReceiptError("Invalid jar id");
   const ttl = Math.min(Math.max(Math.floor(ttlMinutes), 5), MAX_TTL_MINUTES);
   const token = randomBytes(24).toString("base64url");
   const createdAt = nowSeconds();
   const expiresAt = createdAt + ttl * 60;
   db.prepare(
-    "INSERT INTO merchant_links (token_hash, jar_id, category, expires_at, created_at) VALUES (?, ?, ?, ?, ?)",
-  ).run(tokenHash(token), jarId, category, expiresAt, createdAt);
+    "INSERT INTO merchant_links (token_hash, vault_id, jar_id, category, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+  ).run(tokenHash(token), vaultId, jarId, category, expiresAt, createdAt);
   return { token, path: `/upload/${token}`, jarId, category, expiresAt };
 }
 
@@ -78,10 +79,12 @@ export async function uploadWithLink(
   if (claimed.changes !== 1) throw new ReceiptError("This upload link is invalid, expired or already used", 410);
 
   const link = db.prepare("SELECT * FROM merchant_links WHERE token_hash = ?").get(hash) as LinkRow;
+  const vaultId = link.vault_id ?? config.contracts.vault;
   let receipt: ReceiptRow;
   try {
     receipt = await storeReceipt({
       ciphertext,
+      vaultId,
       jarId: link.jar_id,
       category: link.category,
       role: "Merchant",
@@ -99,7 +102,7 @@ export async function uploadWithLink(
     const recorder = loadKeypair(config.identities.keeper);
     try {
       const res = await invoke(
-        config.contracts.vault,
+        vaultId,
         "record_receipt",
         {
           uploader: recorder.publicKey(),
