@@ -130,7 +130,7 @@ export async function proveChallenge(
     return bytesToBase64(signature);
   }
   const { signEntryWithPasskey } = await import("./stellar");
-  return signEntryWithPasskey(challenge.entry!, challenge.validUntil!);
+  return signEntryWithPasskey(challenge.entry!, challenge.validUntil!, account.address);
 }
 
 /** Signs one Soroban auth entry for a vault call. */
@@ -146,7 +146,7 @@ export async function signEntry(account: SavedAccount, entry: string, validUntil
     return signed.toXdr("base64");
   }
   const { signEntryWithPasskey } = await import("./stellar");
-  return signEntryWithPasskey(entry, validUntil);
+  return signEntryWithPasskey(entry, validUntil, account.address);
 }
 
 /** A quick account must trust the test token before it can hold any. */

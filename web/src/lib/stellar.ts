@@ -10,7 +10,7 @@
 // The passkey wallet is a C... smart account. In RateJar it can be linked as a
 // jar's recipient and then claim from that jar with a passkey signature.
 
-import { contract, nativeToScVal, Operation, rpc } from "@stellar/stellar-sdk";
+import { contract, nativeToScVal, Operation, rpc, xdr } from "@stellar/stellar-sdk";
 import { IndexedDBStorage, SmartAccountKit } from "smart-account-kit";
 
 import { TESTNET } from "./explorer";
@@ -101,7 +101,25 @@ export async function claimWithPasskey(vaultId: string, jarId: number, amount: b
   return result.hash;
 }
 
-/** Signs one Soroban auth entry (base64 XDR) with the connected passkey wallet. */
-export async function signEntryWithPasskey(entry: string, validUntilLedger: number): Promise<string> {
-  return kit().signAuthEntry(entry, { expiration: validUntilLedger });
+/** The kit's own context-rule resolver; `signAndSubmit` uses it by default. */
+type RuleResolver = { resolveConnectedContextRuleIds(entry: xdr.SorobanAuthorizationEntry): Promise<number[]> };
+
+/**
+ * Signs one Soroban auth entry (base64 XDR) with a passkey wallet: the sign-in
+ * challenge and every vault call. Since smart-account-kit 0.11 the caller must
+ * name which of the wallet's context rules authorizes each invocation (the id
+ * is part of the signed digest), so we resolve them the way the kit does for
+ * its own `signAndSubmit` (a rule matching the call, else the Default rule).
+ */
+export async function signEntryWithPasskey(entry: string, validUntilLedger: number, contractId?: string): Promise<string> {
+  const k = kit();
+  // Logging in from a fresh page: reconnect the stored wallet, or ask for the passkey.
+  if (!k.contractId || (contractId && k.contractId !== contractId)) {
+    const connected =
+      (await k.connectWallet(contractId ? { contractId } : undefined)) ?? (await k.connectWallet({ prompt: true, ...(contractId ? { contractId } : {}) }));
+    if (!connected) throw new Error("Pick your RateJar passkey to continue");
+  }
+  const parsed = xdr.SorobanAuthorizationEntry.fromXDR(entry, "base64");
+  const contextRuleIds = await (k as unknown as RuleResolver).resolveConnectedContextRuleIds(parsed);
+  return k.signAuthEntry(entry, { expiration: validUntilLedger, contextRuleIds });
 }
