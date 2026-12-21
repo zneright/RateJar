@@ -56,7 +56,9 @@ import {
   fund,
   getAccount,
   householdsFor,
-  MAX_HOUSEHOLDS_PER_OWNER,
+  MAX_FAMILIES_PER_VAULT,
+  assignJar,
+  createFamily,
   isHousehold,
   memberRole,
   members,
@@ -154,7 +156,7 @@ export function createApp() {
       tokenMode: config.tokenMode,
       tokenAsset: config.tokenAsset || null,
       householdsEnabled: Boolean(config.vaultWasmHash),
-      maxHouseholds: MAX_HOUSEHOLDS_PER_OWNER,
+      maxFamilies: MAX_FAMILIES_PER_VAULT,
       demoControls: config.enableDemoControls,
       contracts: {
         oracleGuard: oracleGuard && { id: oracleGuard, url: contractUrl(oracleGuard) },
@@ -428,8 +430,8 @@ export function createApp() {
   });
 
   /** Testnet only: Friendbot XLM plus 100 test TUSDC. */
-  app.post("/api/fund", requireSession, async (_req, res) => {
-    res.json(await fund(res.locals.address as string));
+  app.post("/api/fund", requireSession, async (req, res) => {
+    res.json(await fund(res.locals.address as string, (req.body as Record<string, unknown> | undefined)?.amount ?? 100));
   });
 
   // ----- Households ------------------------------------------------------------------
@@ -445,12 +447,23 @@ export function createApp() {
   app.get("/api/households/:vault/members", requireSession, (req, res) => {
     const vaultId = String(req.params.vault);
     if (!memberRole(vaultId, res.locals.address as string)) throw new AuthError("You are not in this household", 403);
-    res.json({ members: members(vaultId) });
+    const family = req.query.family === undefined ? undefined : Number(req.query.family);
+    res.json({ members: members(vaultId, Number.isInteger(family) ? family : undefined) });
   });
 
   app.post("/api/households/:vault/invites", requireSession, (req, res) => {
-    const role = (req.body as Record<string, unknown>).role;
-    res.status(201).json(createInvite(String(req.params.vault), res.locals.address as string, role));
+    const body = req.body as Record<string, unknown>;
+    res.status(201).json(createInvite(String(req.params.vault), res.locals.address as string, body.role, body.familyId));
+  });
+
+  /** Another family inside the owner's vault: a name and its own jars, no new deploy. */
+  app.post("/api/households/:vault/families", requireSession, (req, res) => {
+    res.status(201).json(createFamily(String(req.params.vault), res.locals.address as string, (req.body as Record<string, unknown>).name));
+  });
+
+  app.post("/api/households/:vault/families/:family/jars", requireSession, (req, res) => {
+    const jarId = (req.body as Record<string, unknown>).jarId;
+    res.json(assignJar(String(req.params.vault), res.locals.address as string, req.params.family, jarId));
   });
 
   app.get("/api/invites/:token", (req, res) => {

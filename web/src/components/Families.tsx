@@ -1,7 +1,8 @@
 // A sender can support more than one family (parents in one province, a
-// sibling's household in another): each family is its own vault with its own
-// jars, members and invites. This is the list to switch between them and to
-// start another one. Members see every family they joined, too.
+// sibling's household in another) from one account and one vault: each family
+// is a named group of that vault's jars, with its own members and invites.
+// This is the list to switch between them and to add another one. Members see
+// only the family they joined.
 
 import { Check, ChevronsUpDown, Plus, Users } from "lucide-react";
 import { useState } from "react";
@@ -11,7 +12,7 @@ import { useApp } from "../lib/store";
 import { ROLE_NAME } from "./AccountChip";
 import { Button, Modal, Pill } from "./ui";
 
-const DEFAULT_MAX = 5;
+const DEFAULT_MAX = 4;
 
 export function FamiliesList({ onDone }: { onDone?: () => void }) {
   const { households, household, selectHousehold, reloadMe, notify, account, config, profile } = useApp();
@@ -19,17 +20,18 @@ export function FamiliesList({ onDone }: { onDone?: () => void }) {
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const max = config?.maxHouseholds ?? DEFAULT_MAX;
-  const owned = households.filter((h) => h.owner === account?.address).length;
+  const max = config?.maxFamilies ?? DEFAULT_MAX;
+  const myVault = households.find((h) => h.owner === account?.address && h.role === "ofw");
+  const owned = myVault ? households.filter((h) => h.vaultId === myVault.vaultId).length : 0;
 
   const create = async () => {
     setBusy(true);
     setError(null);
     try {
-      const made = await api.createHousehold(name.trim());
-      notify({ tone: "verified", title: `${made.name} is live on Testnet`, href: made.deployUrl, detail: made.vaultId });
+      const made = myVault ? await api.createFamily(myVault.vaultId, name.trim()) : await api.createHousehold(name.trim());
+      notify({ tone: "verified", title: `${made.name} added`, detail: "Next: make this family's jars." });
       await reloadMe();
-      selectHousehold(made.vaultId);
+      selectHousehold(made.vaultId, made.familyId);
       setCreating(false);
       setName("");
       onDone?.();
@@ -45,13 +47,13 @@ export function FamiliesList({ onDone }: { onDone?: () => void }) {
     <div className="space-y-3">
       <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line">
         {households.map((h) => {
-          const current = h.vaultId === household?.vaultId;
+          const current = h.vaultId === household?.vaultId && h.familyId === household?.familyId;
           return (
-            <li key={h.vaultId}>
+            <li key={`${h.vaultId}:${h.familyId}`}>
               <button
                 type="button"
                 onClick={() => {
-                  selectHousehold(h.vaultId);
+                  selectHousehold(h.vaultId, h.familyId);
                   onDone?.();
                 }}
                 aria-current={current ? "true" : undefined}
@@ -95,7 +97,7 @@ export function FamiliesList({ onDone }: { onDone?: () => void }) {
               onChange={(e) => setName(e.target.value)}
             />
             <span className="mt-1.5 block text-caption text-fg-3">
-              Only the family sees this name. It is never written on-chain. RateJar deploys a new vault for it on Testnet (about 10 seconds).
+              Only you and this family see the name; it is never written on-chain. It lives in your same account and vault, with its own jars and its own invites.
             </span>
           </label>
           {error && <p className="rounded-lg border border-blocked/30 bg-blocked/10 px-3 py-2 text-cell text-blocked">{error}</p>}
@@ -104,17 +106,17 @@ export function FamiliesList({ onDone }: { onDone?: () => void }) {
               Cancel
             </Button>
             <Button type="submit" variant="action" busy={busy} disabled={!name.trim()}>
-              {busy ? "Creating vault…" : "Create family"}
+              Add family
             </Button>
           </div>
         </form>
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-caption text-fg-3">
-            You send to <span className="num">{owned}</span> of up to <span className="num">{max}</span> families.
+            <span className="num">{owned}</span> of up to <span className="num">{max}</span> families. They share your vault's 8 jars.
           </p>
           <Button size="sm" onClick={() => setCreating(true)} disabled={owned >= max}>
-            <Plus className="size-3.5" aria-hidden /> Start another family
+            <Plus className="size-3.5" aria-hidden /> Add a family
           </Button>
         </div>
       )}

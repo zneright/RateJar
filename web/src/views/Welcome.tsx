@@ -9,8 +9,6 @@ import { ROLE_NAME } from "../components/AccountChip";
 import { Button, Field, Pill } from "../components/ui";
 import { Loader } from "../components/SplashScreen";
 import { api, errorText, type MemberRole } from "../lib/api";
-import { fundAccount } from "../lib/fund";
-import { formatUnits } from "../lib/format";
 import { Link, navigate, ROUTES } from "../lib/router";
 import { ThemeToggle } from "../lib/theme";
 import { useApp } from "../lib/store";
@@ -106,12 +104,11 @@ function LoginCard() {
 // ----- First run: set up a new account -------------------------------------------------
 
 export function Onboarding() {
-  const { account, profile, balance, reloadMe, config, notify, signOut } = useApp();
+  const { account, profile, reloadMe, notify, signOut, selectHousehold } = useApp();
   const [name, setName] = useState(profile?.name ?? "");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const named = Boolean(profile?.name);
-  const funded = balance !== null && BigInt(balance) > 0n;
 
   const step = async (key: string, task: () => Promise<void>) => {
     setBusy(key);
@@ -129,7 +126,7 @@ export function Onboarding() {
     <Frame>
       <div className="pt-6">
         <h1 className="text-page-title">Welcome to RateJar</h1>
-        <p className="mt-1 text-body text-fg-2">Three quick steps. You can change your name later.</p>
+        <p className="mt-1 text-body text-fg-2">Two quick steps. You can change your name later.</p>
 
         <ol className="mt-6 space-y-4">
           <SetupStep n={1} done={named} title="What should your family call you?">
@@ -157,37 +154,7 @@ export function Onboarding() {
             <p className="mt-2 text-caption text-fg-3">Only your household sees it. It is never written on-chain.</p>
           </SetupStep>
 
-          {config?.tokenMode === "test" && (
-            <SetupStep n={2} done={funded} title="Get free test money">
-              {funded ? (
-                <p className="text-cell text-fg-2">
-                  You have <span className="num text-fg">{formatUnits(balance!)}</span> TUSDC to try things with.
-                </p>
-              ) : (
-                <>
-                  <p className="text-cell text-fg-2">100 TUSDC (Testnet dollars, no real value) so you can send a padala. Family members can skip this.</p>
-                  <Button
-                    className="mt-3"
-                    size="sm"
-                    variant="action"
-                    busy={busy === "fund"}
-                    disabled={!account || !named}
-                    onClick={() =>
-                      void step("fund", async () => {
-                        const { url } = await fundAccount(account!, config);
-                        notify({ tone: "verified", title: "Added 100 test TUSDC", href: url });
-                        await reloadMe();
-                      })
-                    }
-                  >
-                    Get 100 TUSDC
-                  </Button>
-                </>
-              )}
-            </SetupStep>
-          )}
-
-          <SetupStep n={config?.tokenMode === "test" ? 3 : 2} done={false} title="Who are you in the family?">
+          <SetupStep n={2} done={false} title="Who are you in the family?">
             <div className="grid gap-3 sm:grid-cols-2">
               <button
                 type="button"
@@ -195,8 +162,9 @@ export function Onboarding() {
                 onClick={() =>
                   void step("household", async () => {
                     const created = await api.createHousehold(`${profile?.name ?? "My"}'s family`);
-                    notify({ tone: "verified", title: "Your family vault is live on Testnet", href: created.deployUrl, detail: created.vaultId });
+                    notify({ tone: "verified", title: "Your family vault is live on Testnet", href: created.deployUrl ?? undefined, detail: created.vaultId });
                     await reloadMe();
+                    selectHousehold(created.vaultId, created.familyId);
                     navigate(ROUTES.jars);
                   })
                 }
@@ -204,7 +172,7 @@ export function Onboarding() {
               >
                 <Send className="size-5 text-brand-bright" />
                 <p className="mt-3 text-card-title">I send money home</p>
-                <p className="mt-1 text-cell text-fg-2">Create your family's own vault, then add jars and invite family.</p>
+                <p className="mt-1 text-cell text-fg-2">Create your vault, then add jars and invite family. You can add more families to it later.</p>
                 {busy === "household" && <p className="mt-2 text-caption text-pending">Deploying your vault on Testnet… (about 10 seconds)</p>}
               </button>
               <div className="rounded-lg border border-line p-4">
@@ -289,7 +257,7 @@ export function JoinPage({ token }: { token: string }) {
     try {
       if (!profile?.name && name.trim()) await api.setName(name);
       const { household } = await api.acceptInvite(token);
-      selectHousehold(household.vaultId);
+      selectHousehold(household.vaultId, household.familyId);
       await reloadMe();
       notify({ tone: "verified", title: `You joined ${household.name}` });
       navigate(ROUTES.jars);

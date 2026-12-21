@@ -1,12 +1,12 @@
-// Top-bar account chip for a signed-in person: name, household switcher,
-// TUSDC balance with a Testnet Fund button, and log out.
+// Top-bar account chip for a signed-in person: name, family switcher,
+// balance with Add money (a simulated top-up on Testnet), and log out.
 
-import { ChevronDown, Coins, Fingerprint, LogOut, UserRound } from "lucide-react";
+import { ChevronDown, Fingerprint, LogOut, UserRound } from "lucide-react";
 import { useState } from "react";
 import { shortAddress } from "../lib/account";
 import { errorText } from "../lib/api";
 import { explorer } from "../lib/explorer";
-import { fundAccount } from "../lib/fund";
+import { AddMoneyButton } from "./AddMoney";
 import { formatUnits } from "../lib/format";
 import { useApp } from "../lib/store";
 import { Address, Button, Field, Modal, Pill } from "./ui";
@@ -16,26 +16,11 @@ import { FamiliesList } from "./Families";
 export const ROLE_NAME = { ofw: "OFW Sender", family: "Family Member", cosigner: "Co-Signer" } as const;
 
 export function AccountChip() {
-  const { account, profile, household, balance, signOut, reloadMe, config, notify } = useApp();
+  const { account, profile, household, balance, signOut, reloadMe, notify } = useApp();
   const [open, setOpen] = useState(false);
-  const [funding, setFunding] = useState(false);
   const [name, setName] = useState("");
   if (!account) return null;
   const display = profile?.name || (account.kind === "passkey" ? "Passkey wallet" : "Test account");
-
-  const fund = async () => {
-    if (!config) return;
-    setFunding(true);
-    try {
-      const { url } = await fundAccount(account, config);
-      notify({ tone: "verified", title: "Added 100 test TUSDC", href: url, detail: "Testnet money only" });
-      await reloadMe();
-    } catch (error) {
-      notify({ tone: "blocked", title: "Couldn't fund this account", detail: errorText(error) });
-    } finally {
-      setFunding(false);
-    }
-  };
 
   const saveName = async () => {
     try {
@@ -78,21 +63,14 @@ export function AccountChip() {
             {account.kind === "local" ? <Pill tone="pending">Testnet key in this browser</Pill> : <Pill tone="verified">Passkey</Pill>}
           </div>
 
-          <div className="rounded-lg border border-line p-4">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <p className="text-label text-fg-3">Your test money</p>
-                <p className="num mt-1 text-kpi">
-                  {balance === null ? "—" : formatUnits(balance)} <span className="text-cell font-normal text-fg-3">TUSDC</span>
-                </p>
-              </div>
-              {config?.tokenMode === "test" && (
-                <Button size="sm" variant="action" busy={funding} onClick={fund}>
-                  <Coins className="size-3.5" /> Get 100 TUSDC
-                </Button>
-              )}
+          <div className="flex items-center justify-between gap-3 rounded-lg border border-line p-4">
+            <div>
+              <p className="text-label text-fg-3">Your balance</p>
+              <p className="num mt-1 text-kpi">
+                ${balance === null ? "—" : formatUnits(balance)} <span className="text-cell font-normal text-fg-3">USD</span>
+              </p>
             </div>
-            <p className="mt-2 text-caption text-fg-3">Free Testnet money for trying RateJar. It has no real value.</p>
+            <AddMoneyButton />
           </div>
 
           <Field label="Your first name" hint="Shown only to your household. Kept on RateJar's server, never on-chain.">

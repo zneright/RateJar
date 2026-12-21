@@ -82,7 +82,10 @@ interface AppContextValue {
   reloadMembers: () => Promise<void>;
   /** A person's first name in this household, or null. */
   nameOf: (address: string) => string | null;
-  selectHousehold: (vaultId: string) => void;
+  /** Picks a family (a named group of jars) inside a vault. */
+  selectHousehold: (vaultId: string, familyId?: number) => void;
+  /** Every jar in the vault, across families (the vault holds at most 8). */
+  vaultJarCount: number;
   /** Signs in a saved account (challenge -> signature -> session). */
   signIn: (account: SavedAccount) => Promise<void>;
   signOut: () => Promise<void>;
@@ -113,6 +116,26 @@ interface AppContextValue {
 
 const AppContext = createContext<AppContextValue | null>(null);
 
+const familyKey = (vaultId: string, familyId: number) => `${vaultId}:${familyId}`;
+
+/** The jar ids that belong to one family of a vault. */
+export function familyJarIds(state: VaultState, family: Household): Set<number> {
+  const assigned = new Set(family.assignedJarIds ?? []);
+  return new Set(
+    state.jars.filter((j) => (family.jarIds ?? []).includes(j.id) || ((family.isDefault ?? true) && !assigned.has(j.id))).map((j) => j.id),
+  );
+}
+
+function scopeToFamily(state: VaultState, family: Household): VaultState {
+  const ids = familyJarIds(state, family);
+  return {
+    ...state,
+    jars: state.jars.filter((j) => ids.has(j.id)),
+    orders: state.orders.filter((o) => o.splits.some((s) => ids.has(s.jarId))),
+    overrides: state.overrides.filter((o) => ids.has(o.sourceJarId) || ids.has(o.targetJarId)),
+  };
+}
+
 export function AppProvider({ children }: { children: ReactNode }) {
   const [account, setAccount] = useState<SavedAccount | null>(() => {
     const a = activeAccount();
@@ -125,7 +148,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [householdId, setHouseholdId] = useState<string | null>(() => localStorage.getItem(HOUSEHOLD_KEY));
   const [meLoaded, setMeLoaded] = useState(false);
   const [demo, setDemo] = useState(() => localStorage.getItem(MODE_KEY) === "demo");
-  const household = households.find((h) => h.vaultId === householdId) ?? households[0] ?? null;
+  const household =
+    households.find((h) => familyKey(h.vaultId, h.familyId) === householdId) ??
+    households.find((h) => h.vaultId === householdId) ??
+    households[0] ??
+    null;
   const mode: Mode = demo ? "demo" : account ? "household" : "landing";
   const vaultId = mode === "household" ? (household?.vaultId ?? null) : null;
 
@@ -197,11 +224,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const reloadMembers = useCallback(async () => {
     if (!vaultId) return setMembers([]);
     try {
-      setMembers((await api.members(vaultId)).members);
+      setMembers((await api.members(vaultId, household?.familyId)).members);
     } catch {
       setMembers([]);
     }
-  }, [vaultId]);
+  }, [vaultId, household?.familyId]);
 
   useEffect(() => {
     void reloadMembers();
@@ -216,10 +243,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [members, account?.address],
   );
 
-  const selectHousehold = useCallback((id: string) => {
-    localStorage.setItem(HOUSEHOLD_KEY, id);
-    setHouseholdId(id);
+  const selectHousehold = useCallback((id: string, familyId?: number) => {
+    const key = familyId === undefined ? id : familyKey(id, familyId);
+    localStorage.setItem(HOUSEHOLD_KEY, key);
+    setHouseholdId(key);
   }, []);
+
+  // In a real household, show only the chosen family's jars, and the orders
+  // and requests that touch them. The demo vault is one family.
+  const scoped = useMemo(() => (mode === "household" && household && state ? scopeToFamily(state, household) : state), [mode, household, state]);
 
   const signIn = useCallback(async (next: SavedAccount) => {
     const challenge = await api.authChallenge(next.address);
@@ -388,6 +420,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       reloadMembers,
       nameOf,
       selectHousehold,
+      vaultJarCount: state?.jars.length ?? 0,
       signIn,
       signOut,
       reloadMe,
@@ -397,7 +430,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       role,
       setRole,
       config,
-      state,
+      state: scoped,
       stateError,
       fx,
       refresh,
@@ -432,6 +465,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setRole,
       config,
       state,
+      scoped,
       stateError,
       fx,
       refresh,

@@ -12,12 +12,14 @@ import {
   formatRate,
   formatTime,
   formatFixed,
+  formatUnits,
   formatUsdc,
   parseAmount,
   RATE_SCALE,
 } from "../lib/format";
 import { jarLabel } from "../lib/jars";
 import { JarVessel } from "../components/JarVessel";
+import { AddMoneyButton } from "../components/AddMoney";
 import { loadDefaultSplit, normalizeSplits } from "../lib/jarPlanner";
 import { useApp, useNow } from "../lib/store";
 import { explorer } from "../lib/explorer";
@@ -161,20 +163,35 @@ function HowItWorks() {
 
 // ----- Create order -----------------------------------------------------------
 
+const DAY = 86_400_000;
+const SEND_BY_PRESETS = [
+  { label: "Tomorrow", ms: DAY },
+  { label: "In 3 days", ms: 3 * DAY },
+  { label: "In a week", ms: 7 * DAY },
+  { label: "In a month", ms: 30 * DAY },
+];
+
+/** datetime-local wants local wall-clock time with no zone. */
+function toLocalInput(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 function CreateOrderForm({ midRate, onTarget }: { midRate: bigint | null; onTarget: (rate: bigint | null) => void }) {
-  const { state, act, role, config, notify, canSign, mode } = useApp();
+  const { state, act, role, config, notify, canSign, mode, balance, household } = useApp();
   const jars = state?.jars ?? [];
   const [amount, setAmount] = useState("10");
   const [target, setTarget] = useState("");
   const [spread, setSpread] = useState("1");
-  const [deadlineHours, setDeadlineHours] = useState("24");
+  // Like a calendar invite: pick the latest date and time to wait until.
+  const [sendBy, setSendBy] = useState(() => toLocalInput(new Date(Date.now() + DAY)));
   const [fallback, setFallback] = useState<"Refund" | "SendAtCurrent">("Refund");
   const [splits, setSplits] = useState<Record<number, string>>({});
   // Seed the split from the one chosen at jar setup, or share it evenly.
   const jarKey = jars.map((j) => j.id).join(",");
   useEffect(() => {
     if (jars.length === 0) return;
-    const saved = loadDefaultSplit();
+    const saved = loadDefaultSplit(household && mode === "household" ? `${household.vaultId}:${household.familyId}` : "");
     const usable = saved && jars.every((j) => j.id in saved) && jars.reduce((t, j) => t + (saved[j.id] ?? 0), 0) === 100;
     const even = normalizeSplits(jars.map(() => 1));
     setSplits(Object.fromEntries(jars.map((j, i) => [j.id, String(usable ? saved![j.id] : even[i])])));
@@ -196,9 +213,18 @@ function CreateOrderForm({ midRate, onTarget }: { midRate: bigint | null; onTarg
 
   useEffect(() => onTarget(targetRate), [targetRate, onTarget]);
 
+  const sendByTime = new Date(sendBy).getTime();
+  const sendByError = !Number.isFinite(sendByTime)
+    ? "Pick a date and time"
+    : sendByTime < Date.now() + 5 * 60_000
+      ? "At least 5 minutes from now"
+      : sendByTime > Date.now() + 90 * DAY
+        ? "At most 90 days from now"
+        : null;
+
   const valid =
     amountUnits !== null && amountUnits > 0n && targetRate !== null && targetRate > 0n &&
-    spreadBps >= 0 && spreadBps <= 1000 && splitTotal === 100 && Number(deadlineHours) > 0 && Number(deadlineHours) <= 24 * 90;
+    spreadBps >= 0 && spreadBps <= 1000 && splitTotal === 100 && sendByError === null;
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -225,7 +251,7 @@ function CreateOrderForm({ midRate, onTarget }: { midRate: bigint | null; onTarg
           splits: jars
             .filter((jar) => Number(splits[jar.id]) > 0)
             .map((jar) => ({ jarId: jar.id, bps: Number(splits[jar.id]) * 100 })),
-          deadlineTs: Math.floor(Date.now() / 1000 + Number(deadlineHours) * 3600),
+          deadlineTs: Math.floor(new Date(sendBy).getTime() / 1000),
           fallback,
           attestationHash: attestation.hash,
         },
@@ -245,8 +271,14 @@ function CreateOrderForm({ midRate, onTarget }: { midRate: bigint | null; onTarg
   return (
     <form onSubmit={submit} className="space-y-5">
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="How much to send (USDC)">
-          <input className="field" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+        <Field
+          label="How much to send (USDC)"
+          hint={mode === "household" && balance !== null ? `You have $${formatUnits(balance)}` : undefined}
+        >
+          <div className="flex gap-2">
+            <input className="field" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+            {mode === "household" && <AddMoneyButton variant="secondary" className="h-auto shrink-0" />}
+          </div>
         </Field>
         <Field label="Send when $1 reaches (₱)" hint={midRate ? `Today $1 = ₱${formatRate(midRate, 2)}` : undefined}>
           <input className="field" inputMode="decimal" value={target} onChange={(e) => setTarget(e.target.value)} />
@@ -254,8 +286,32 @@ function CreateOrderForm({ midRate, onTarget }: { midRate: bigint | null; onTarg
         <Field label="Cash-out fee (%)" hint="What the cash-out partner keeps. Up to 10%.">
           <input className="field" inputMode="decimal" value={spread} onChange={(e) => setSpread(e.target.value)} />
         </Field>
-        <Field label="Wait up to (hours)" hint="Max 90 days.">
-          <input className="field" inputMode="numeric" value={deadlineHours} onChange={(e) => setDeadlineHours(e.target.value)} />
+        <Field label="Wait until" hint={sendByError ? <span className="text-blocked">{sendByError}</span> : "The latest time to wait for your rate. Up to 90 days."}>
+          <input
+            className={`field num ${sendByError ? "border-blocked" : ""}`}
+            type="datetime-local"
+            name="send-by"
+            value={sendBy}
+            min={toLocalInput(new Date(Date.now() + 5 * 60_000))}
+            max={toLocalInput(new Date(Date.now() + 90 * DAY))}
+            aria-invalid={sendByError !== null}
+            onChange={(e) => setSendBy(e.target.value)}
+          />
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {SEND_BY_PRESETS.map((p) => {
+              const value = toLocalInput(new Date(Date.now() + p.ms));
+              return (
+                <button
+                  key={p.label}
+                  type="button"
+                  onClick={() => setSendBy(value)}
+                  className="rounded-md border border-line px-2 py-1 text-[12px] text-fg-2 transition-colors hover:border-line-hover hover:text-fg"
+                >
+                  {p.label}
+                </button>
+              );
+            })}
+          </div>
         </Field>
       </div>
 

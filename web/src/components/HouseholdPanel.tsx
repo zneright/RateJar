@@ -145,7 +145,7 @@ export function HouseholdPanel() {
   const makeInvite = async (role: "family" | "cosigner") => {
     setBusy(role);
     try {
-      const res = await api.createInvite(household.vaultId, role);
+      const res = await api.createInvite(household.vaultId, role, role === "family" ? household.familyId : undefined);
       setInvite({ url: `${window.location.origin}${res.path}`, role, expiresAt: res.expiresAt });
     } catch (error) {
       notify({ tone: "blocked", title: "Couldn't make an invite", detail: errorText(error) });
@@ -217,7 +217,10 @@ export function HouseholdPanel() {
           </div>
           <div>
             <dt className="font-medium text-fg">Co-Signer (invite exactly two)</dt>
-            <dd className="text-fg-2">Together, the two can release money from the Emergency jar fast, up to the monthly limit, when the sender can't be reached.</dd>
+            <dd className="text-fg-2">
+              Together, the two can release money from an Emergency jar fast, up to the monthly limit, when the sender can't be reached. Co-signers are set on your
+              vault, so they cover all your families.
+            </dd>
           </div>
         </dl>
       </details>

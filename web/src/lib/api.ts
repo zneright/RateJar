@@ -84,8 +84,8 @@ export interface AppConfig {
   tokenMode: "circle" | "test";
   tokenAsset: string | null;
   householdsEnabled: boolean;
-  /** Families one sender may create (each is its own vault). */
-  maxHouseholds?: number;
+  /** Families one sender may keep in their vault (they share its 8 jars). */
+  maxFamilies?: number;
   demoControls: boolean;
   contracts: {
     oracleGuard: { id: string; url: string } | null;
@@ -162,11 +162,20 @@ export interface Household {
   ownerName: string | null;
   role: MemberRole;
   createdAt: number;
+  /** A family is a named group of jars inside the owner's one vault. */
+  familyId: number;
+  jarIds: number[];
+  /** Jars not filed under any family show in the vault's first family. */
+  isDefault: boolean;
+  assignedJarIds: number[];
+  familyCount: number;
 }
 
 export interface Member {
   address: string;
   role: MemberRole;
+  /** null: the owner or a co-signer, who cover every family. */
+  familyId: number | null;
   joinedAt: number;
   name: string;
   kind: string;
@@ -315,16 +324,23 @@ export const api = {
   logout: () => request<{ ok: boolean }>("/api/auth/logout", { method: "POST" }),
   me: () => request<{ account: Account; households: Household[]; balance: string | null }>("/api/me"),
   setName: (name: string) => request<{ account: Account }>("/api/me", { ...json({ name }), method: "PATCH" }),
-  fund: () =>
+  /** Testnet top-up: mints test dollars (simulated "Add money"). */
+  fund: (amount = 100) =>
     request<{ friendbot: boolean; needsTrustline?: boolean; asset?: string; minted?: string; hash?: string; url?: string }>(
       "/api/fund",
-      { method: "POST" },
+      json({ amount }),
     ),
+  /** First family deploys the owner's vault; later ones are added inside it. */
   createHousehold: (name: string) =>
-    request<{ vaultId: string; name: string; deployTx: string; deployUrl: string }>("/api/households", json({ name })),
-  members: (vaultId: string) => request<{ members: Member[] }>(`/api/households/${vaultId}/members`),
-  createInvite: (vaultId: string, role: "family" | "cosigner") =>
-    request<{ token: string; path: string; role: string; expiresAt: number }>(`/api/households/${vaultId}/invites`, json({ role })),
+    request<{ vaultId: string; familyId: number; name: string; deployTx: string | null; deployUrl: string | null }>("/api/households", json({ name })),
+  createFamily: (vaultId: string, name: string) =>
+    request<{ vaultId: string; familyId: number; name: string }>(`/api/households/${vaultId}/families`, json({ name })),
+  assignJar: (vaultId: string, familyId: number, jarId: number) =>
+    request<{ vaultId: string; familyId: number; jarId: number }>(`/api/households/${vaultId}/families/${familyId}/jars`, json({ jarId })),
+  members: (vaultId: string, familyId?: number) =>
+    request<{ members: Member[] }>(`/api/households/${vaultId}/members${familyId === undefined ? "" : `?family=${familyId}`}`),
+  createInvite: (vaultId: string, role: "family" | "cosigner", familyId?: number) =>
+    request<{ token: string; path: string; role: string; expiresAt: number }>(`/api/households/${vaultId}/invites`, json({ role, familyId })),
   invite: (token: string) =>
     request<{ householdName: string; ownerName: string | null; role: MemberRole; state: "open" | "used" | "expired"; expiresAt: number }>(
       `/api/invites/${encodeURIComponent(token)}`,

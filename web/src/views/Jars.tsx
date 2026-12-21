@@ -191,8 +191,10 @@ function JarCard({ jar, share, level }: { jar: Jar; share: number; level: number
               onClick={() =>
                 run("setup", async () => {
                   try {
-                    await fundAccount(account, config);
-                    notify({ tone: "verified", title: "Wallet ready", detail: "You also got 100 test TUSDC." });
+                    // Setup activates the account and its TUSDC trustline; the server
+                    // confirms it with a $1 Testnet top-up (simulated, no real value).
+                    await fundAccount(account, config, 1);
+                    notify({ tone: "verified", title: "Wallet ready", detail: "This jar can now pay out to you." });
                     await reloadMe();
                   } catch (error) {
                     notify({ tone: "blocked", title: "Wallet setup failed", detail: errorText(error) });
@@ -362,10 +364,7 @@ export function Jars() {
         <div className="grid gap-5 md:grid-cols-2">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-[380px]" />)}</div>
       ) : jars.length === 0 ? (
         isOfw ? (
-          <Card title="Set up your family's jars">
-            <p className="mb-5 text-[13px] text-fg-2">
-              Only create the jars your family actually needs. Describe them in one line and review the suggestion before anything goes on-chain.
-            </p>
+          <Card title="Make your family's jars">
             <JarSetup />
           </Card>
         ) : (

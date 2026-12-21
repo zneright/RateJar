@@ -177,6 +177,36 @@ function addColumn(table: string, column: string, type: string): void {
 addColumn("receipts", "vault_id", "TEXT");
 addColumn("merchant_links", "vault_id", "TEXT");
 
+// Families: named groups of jars inside one owner's vault (Phase 10). An
+// order's splits only name that family's jars, so no contract change is needed.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS families (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    vault_id   TEXT    NOT NULL,
+    name       TEXT    NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS family_jars (
+    vault_id  TEXT    NOT NULL,
+    jar_id    INTEGER NOT NULL,
+    family_id INTEGER NOT NULL,
+    PRIMARY KEY (vault_id, jar_id)
+  );
+`);
+// NULL family_id: the owner and co-signers, who cover every family in the vault.
+addColumn("members", "family_id", "INTEGER");
+addColumn("invites", "family_id", "INTEGER");
+// Every vault made before families existed becomes one family with the same name.
+db.exec(`
+  INSERT INTO families (vault_id, name, created_at)
+    SELECT h.vault_id, h.name, h.created_at FROM households h
+    WHERE NOT EXISTS (SELECT 1 FROM families f WHERE f.vault_id = h.vault_id);
+  UPDATE members SET family_id = (SELECT MIN(f.id) FROM families f WHERE f.vault_id = members.vault_id)
+    WHERE role = 'family' AND family_id IS NULL;
+  UPDATE invites SET family_id = (SELECT MIN(f.id) FROM families f WHERE f.vault_id = invites.vault_id)
+    WHERE role = 'family' AND family_id IS NULL;
+`);
+
 export function nowSeconds(): number {
   return Math.floor(Date.now() / 1000);
 }
