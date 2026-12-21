@@ -14,6 +14,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { dirname } from "node:path";
 import type { Database } from "better-sqlite3";
 import { config } from "./config.js";
+import { freshUrl } from "./storage.js";
 
 const OBJECT_PATH = "_backup/ratejar.db";
 
@@ -40,7 +41,8 @@ export async function restoreDatabase(): Promise<"restored" | "no-snapshot" | "k
   if (!backupsEnabled()) return "off";
   if (existsSync(config.databasePath)) return "kept-local";
   const { url, headers } = target();
-  const res = await fetch(url, { headers });
+  // The snapshot is overwritten every 30 s; a cached copy would restore old data.
+  const res = await fetch(freshUrl(url), { headers, cache: "no-store" });
   // Supabase answers 400 or 404 for an object that doesn't exist yet.
   if (res.status === 400 || res.status === 404) return "no-snapshot";
   if (!res.ok) throw new Error(`Database snapshot download failed: ${res.status}`);

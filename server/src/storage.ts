@@ -81,7 +81,9 @@ class SupabaseBlobStore implements BlobStore {
   }
 
   async get(hash: string): Promise<Uint8Array | null> {
-    const res = await fetch(this.objectUrl(hash), { headers: this.headers() });
+    // Supabase's CDN keeps serving an overwritten object's old bytes for a while;
+    // a unique query string always reads the current version.
+    const res = await fetch(freshUrl(this.objectUrl(hash)), { headers: this.headers(), cache: "no-store" });
     if (res.status === 400 || res.status === 404) return null;
     if (!res.ok) throw new Error(`Supabase download failed: ${res.status}`);
     return new Uint8Array(await res.arrayBuffer());
@@ -91,6 +93,11 @@ class SupabaseBlobStore implements BlobStore {
     const res = await fetch(this.objectUrl(hash), { method: "DELETE", headers: this.headers() });
     if (!res.ok && res.status !== 404) throw new Error(`Supabase delete failed: ${res.status}`);
   }
+}
+
+/** Bypasses CDN caches that ignore overwrites (Supabase Storage on the free plan). */
+export function freshUrl(url: string): string {
+  return `${url}?v=${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 }
 
 function createStore(): BlobStore {
