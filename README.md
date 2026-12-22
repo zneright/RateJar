@@ -1,6 +1,12 @@
 # RateJar
 
+[![ci](https://github.com/zneright/RateJar/actions/workflows/ci.yml/badge.svg)](https://github.com/zneright/RateJar/actions/workflows/ci.yml)
+
+> **RateJar lets an overseas Filipino worker lock dollars at the peso rate they want; when a fail-closed, two-source oracle confirms that rate on-chain, the dollars become pesos in the same transaction and land in named jars that each family member can cash out.**
+
 **A target-rate *padala* (remittance) vault on Stellar Protocol 30 Testnet.**
+
+**What's new for Stellar, in one line:** a conditional USD→PHP swap that only an on-chain, fail-closed oracle guard can release, paid straight into per-person CAP-84 jar addresses.
 
 An overseas Filipino worker locks USDC and picks the peso rate they want. When a fail-closed, multi-source USD/PHP oracle guard confirms that rate, anyone can trigger the order. In that same transaction the dollars are swapped for pesos at the checked rate, so **the rate is locked**: the family's budget jars (Groceries, Tuition, Utilities, Emergency), each with its own CAP-84 `W...` address, hold pesos, and a claim next week pays the same pesos even if the peso moves. Family members get encrypted receipts and one-time override requests, and every transfer carries a Travel-Rule attestation hash. No personal data ever goes on-chain.
 
@@ -128,7 +134,7 @@ Every step shows its Stellar Expert link or its decoded contract error. Simulate
 
 | Command | What it does |
 |---|---|
-| `npm run test:contracts` | 67 `cargo test` cases for the three contracts |
+| `npm run test:contracts` | 69 `cargo test` cases for the three contracts (also run by CI on every push) |
 | `npm test` | Server tests for the RPC error decoder |
 | `npm run build` | Type-checks and builds server and web |
 | `npm run smoke` | 9-step live end-to-end Testnet flow from the terminal |
@@ -208,6 +214,7 @@ Registry build verification (SEP-58) is still a work in progress, so a published
 - **Members see only their own jars, in the app.** Each jar goes to one person. A family member's screens show only the jars that pay out to them, and their share of each padala; the OFW sender and co-signers see the whole family. This is a privacy choice in the app, not secrecy: jar balances live in a public contract on Stellar, so someone who looks up the vault on an explorer can still read them (no names or personal data are on-chain, only jar numbers, amounts and addresses).
 - **Peso jars and the FX partner are simulated.** Jars hold **TPHP**, a test peso token from the same test issuer (there is no PHP stablecoin on Stellar Testnet). The cash-out / FX partner that pays the pesos at settlement is the server's keeper account: it holds a TPHP float (topped up from the test issuer) and grants each vault an allowance, renewed weekly. The swap itself is real and on-chain: `trigger_order` pulls `amount × effective rate` TPHP from the partner (`transfer_from`) and pays it the USDC in the same transaction, at the oracle-validated rate; if the partner can't pay, the order stays pending (`PartnerLiquidityUnavailable`, #33) and refunds at its deadline. A real deployment would use a licensed partner's peso liquidity (and a regulated PHP stablecoin or an anchor payout). Vaults deployed before peso jars still hold USDC and are shown as such.
 - **Oracle sources.** Reflector Testnet does not publish PHP yet, so the USD/PHP median comes from **two Ed25519-signed relays run by this project's server**, fed by two independent public FX APIs (frankfurter.app / ECB reference rates, and open.er-api.com). Reflector stays registered and counts automatically if it adds PHP. A production version needs independently operated relays.
+- **Cash-out to GCash, Maya or bank is simulated.** After a family member claims, the pesos sit in their own wallet. **Cash out** sends that TPHP to the cash-out partner (the same keeper account) as a real Stellar payment, the way a SEP-24 withdrawal pays an anchor. The partner's payout to GCash/Maya/bank is not real: the app shows a `SIM-…` reference badged "Payout simulated on Testnet", asks for no phone or account number, and keeps the cash-out history only in the browser. It works with the one-tap Testnet account; passkey wallets can claim but not cash out yet. A live version would hand off to a licensed PHP anchor (SEP-24 / SEP-31).
 - **Simulated triggers.** The ₱95 glitch, the forced ₱64.55 target price, the paused (stale) feed and the one-byte receipt tamper are demo controls. They only work with `ENABLE_DEMO_CONTROLS=true` and are badged **Simulated** in the UI. The bills and invoices the proofs upload are generated test documents.
 - **Demo Testnet Keys.** In the shared demo family only, the server signs as the OFW sender, family member and co-signers using Testnet identities from the local Stellar CLI keystore. In your own household, every action is signed by your own account.
 - **Accounts.** A **Quick test account** is an Ed25519 key generated in the browser and stored in that browser's `localStorage`. It's convenient for judging, not safe for real money, and it's gone if browser storage is cleared. It is badged "Testnet only". Sign-in is a signed challenge; the session is a 24-hour token, and only its SHA-256 is stored. First names, households, members and invites are kept in the server's SQLite database, never on-chain.

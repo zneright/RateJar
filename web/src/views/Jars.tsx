@@ -1,6 +1,7 @@
 import { Fingerprint, Link2, PiggyBank, Plus, QrCode } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { useEffect, useState } from "react";
+import { CashOutCard } from "../components/CashOut";
 import { JarSetup } from "../components/JarSetup";
 import { SendMoneyForm } from "../components/SendMoney";
 import { JarVessel } from "../components/JarVessel";
@@ -353,8 +354,10 @@ function JarShelf({ jars }: { jars: Jar[] }) {
 }
 
 export function Jars() {
-  const { state, role, mode, memberView } = useApp();
+  const { state, role, mode, memberView, account } = useApp();
   const jars = state?.jars;
+  // Cash-out handles pesos; older USDC vaults don't offer it.
+  const paysMe = Boolean(state?.vault.pesoToken && account && jars?.some((j) => j.recipient === account.address));
   const [adding, setAdding] = useState(false);
   const isOfw = role === "ofw";
   const ready = Boolean(jars?.length);
@@ -408,6 +411,11 @@ export function Jars() {
           <div className="mt-5 grid gap-5 md:grid-cols-2">
             {jars.map((jar) => <JarCard key={jar.id} jar={jar} share={shareOf(jar, jars)} level={levelOf(jar, jars)} />)}
           </div>
+          {paysMe && (
+            <div className="mt-5">
+              <CashOutCard always />
+            </div>
+          )}
         </>
       )}
       {mode === "household" && (

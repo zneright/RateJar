@@ -1,0 +1,56 @@
+name: ci
+
+# Runs on every push and pull request: the three Soroban contracts (unit and
+# integration tests plus a `stellar contract build`), then the server and web
+# type checks, server tests and production builds. No secrets are needed.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  contracts:
+    name: Contracts (cargo test + wasm build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32v1-none
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: contracts
+      - name: Test the contracts
+        run: cargo test --manifest-path contracts/Cargo.toml
+      # soroban-sdk 30 contracts must be built with stellar-cli 30+ (pinned here).
+      - uses: stellar/stellar-cli@v30.0.1
+      - name: Build the contract WASM
+        run: stellar contract build --manifest-path contracts/Cargo.toml
+
+  app:
+    name: Server and web (check, test, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install
+        run: npm ci
+      - name: Type-check server, web and scripts
+        run: npm run check
+      - name: Server tests
+        run: npm test
+      - name: Build server and web
+        run: npm run build

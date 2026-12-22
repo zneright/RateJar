@@ -22,6 +22,7 @@ import {
 import { jarLabel, jarMoney } from "../lib/jars";
 import { JarVessel } from "../components/JarVessel";
 import { AddMoneyButton } from "../components/AddMoney";
+import { CashOutCard } from "../components/CashOut";
 import { loadDefaultSplit, normalizeSplits } from "../lib/jarPlanner";
 import { useApp, useNow } from "../lib/store";
 import { explorer } from "../lib/explorer";
@@ -392,6 +393,10 @@ export function Overview() {
           value={netPhp !== null ? `₱${formatFixed(netPhp)}` : "—"}
           sub={memberView ? "Into your jars, if it sent at today's rate" : "If everything waiting sent at today's rate, after fees"}
         />
+      </div>
+
+      <div className="mt-5 empty:hidden">
+        <CashOutCard />
       </div>
 
       <div className={`mt-5 grid gap-5 ${memberView ? "" : "xl:grid-cols-[1.35fr_1fr]"}`}>

@@ -171,6 +171,8 @@ export function createApp() {
       tokenMode: config.tokenMode,
       tokenAsset: config.tokenAsset || null,
       pesoAsset: config.pesoAsset || null,
+      // Simulated cash-out partner: recipients send it pesos and it "pays out" to GCash/bank.
+      cashOutPartner: config.fxPartner || null,
       householdsEnabled: Boolean(config.vaultWasmHash),
       maxFamilies: MAX_FAMILIES_PER_VAULT,
       demoControls: config.enableDemoControls,

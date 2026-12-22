@@ -88,6 +88,8 @@ export interface AppConfig {
   tokenAsset: string | null;
   /** TPHP test peso token, "CODE:ISSUER"; G... accounts trust it to claim from jars. */
   pesoAsset: string | null;
+  /** G... account of the simulated cash-out partner (the FX keeper); null on older servers. */
+  cashOutPartner?: string | null;
   householdsEnabled: boolean;
   /** Families one sender may keep in their vault (they share its 8 jars). */
   maxFamilies?: number;

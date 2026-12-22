@@ -232,7 +232,7 @@ function Hero() {
           Send home when the peso is worth more.
         </h1>
         <p className="mt-5 max-w-[34rem] text-lead text-fg-2">
-          RateJar holds your dollars until $1 reaches the rate you picked, then turns them into pesos at that rate in one step. Your family's jars hold the pesos, so what you locked is what they get.
+          For overseas Filipino workers: lock your dollars, pick the peso rate you want, and RateJar sends them home as pesos the moment $1 reaches it, into named jars your family can cash out to GCash or the bank.
         </p>
         <div className="mt-8 flex flex-wrap gap-3">
           {signedIn ? (
@@ -277,19 +277,23 @@ const STEPS = [
     title: "Pesos land in your family's jars",
     text: "The dollars become pesos at the checked rate and split by your percentages. Each jar goes to one person, who claims those pesos whenever they need them, even if the rate drops later.",
   },
+  {
+    title: "Family cashes out",
+    text: "Claimed pesos go to GCash, Maya or a bank account in a couple of taps. On Testnet the hand-off is a real Stellar payment; the payout itself is simulated.",
+  },
 ];
 
 function HowItWorks() {
   return (
     <section id="how" className="border-y border-line bg-card">
       <div className="mx-auto max-w-[1180px] px-4 py-20 sm:px-6">
-        <h2 className="max-w-[30rem] text-headline text-fg">Three steps, and the waiting is RateJar's job.</h2>
-        <ol className="mt-12 grid gap-10 md:grid-cols-3 md:gap-8">
+        <h2 className="max-w-[30rem] text-headline text-fg">Four steps, and the waiting is RateJar's job.</h2>
+        <ol className="mt-12 grid gap-10 sm:grid-cols-2 lg:grid-cols-4 md:gap-8">
           {STEPS.map((step, i) => (
             <li key={step.title} className="relative" data-reveal style={{ "--reveal-delay": `${i * 120}ms` } as CSSProperties}>
               <div className="flex items-center gap-3">
                 <span className="num flex size-8 shrink-0 items-center justify-center rounded-full border border-line-hover text-cell font-medium text-fg">{i + 1}</span>
-                {i < STEPS.length - 1 && <span aria-hidden className="hidden h-px flex-1 bg-line md:block" />}
+                {i < STEPS.length - 1 && <span aria-hidden className="hidden h-px flex-1 bg-line lg:block" />}
               </div>
               <h3 className="mt-5 text-[17px] leading-6 font-semibold text-fg">{step.title}</h3>
               <p className="mt-2 max-w-[22rem] text-body text-fg-2">{step.text}</p>

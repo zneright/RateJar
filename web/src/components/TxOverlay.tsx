@@ -2,7 +2,7 @@
 // happening, which step it is on (get ready -> sign -> send -> done), and a
 // link to the ledger when it lands. A claim ends with the 3D jar burst.
 
-import { ArrowUpRight, Check, Fingerprint, KeyRound, Send, Sparkles } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Check, Fingerprint, KeyRound, Send, Sparkles } from "lucide-react";
 import { lazy, Suspense, useEffect, type ReactNode } from "react";
 import { jarLabel, jarMoney } from "../lib/jars";
 import { useApp, type TxProgress } from "../lib/store";
@@ -49,7 +49,7 @@ function Step({ state, icon, children }: { state: "done" | "now" | "later"; icon
 }
 
 export function TxOverlay() {
-  const { tx, trackTx, state } = useApp();
+  const { tx, trackTx, state, mode, account, config } = useApp();
   const done = tx?.stage === "done";
 
   useEffect(() => {
@@ -121,11 +121,23 @@ export function TxOverlay() {
               Sending to Stellar
             </Step>
           </ol>
+          {isClaim && done && mode === "household" && account?.kind === "local" && config?.cashOutPartner && (
+            <button
+              type="button"
+              onClick={() => {
+                trackTx(null);
+                requestAnimationFrame(() => document.getElementById("cash-out")?.scrollIntoView({ behavior: "smooth" }));
+              }}
+              className="mt-5 inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-action text-sm font-medium text-on-action hover:bg-action-hover"
+            >
+              Cash out to GCash or bank <ArrowRight className="size-4" aria-hidden />
+            </button>
+          )}
           {done && (
             <div className="mt-5 flex items-center justify-between gap-3">
               {tx.result?.url ? (
                 <a href={tx.result.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-cell text-fg-2 hover:text-fg">
-                  View on Stellar Expert <ArrowUpRight className="size-3.5" aria-hidden />
+                  View receipt <ArrowUpRight className="size-3.5" aria-hidden />
                 </a>
               ) : (
                 <span />

@@ -169,6 +169,38 @@ export async function addTrustline(account: SavedAccount, assets: string[], rpcU
   return sent.hash;
 }
 
+/**
+ * Cash-out hand-off: a quick account pays a classic asset (TPHP) to the cash-out
+ * partner, the way a SEP-24 withdrawal pays the anchor. `units` has 7 decimals.
+ */
+export async function payAsset(
+  account: SavedAccount,
+  asset: string,
+  to: string,
+  units: bigint,
+  rpcUrl: string,
+  passphrase: string,
+): Promise<string> {
+  if (account.kind !== "local") throw new Error("Cash-out works with a quick account for now");
+  if (units <= 0n) throw new Error("Enter an amount above zero");
+  const { Asset, BASE_FEE, Keypair, Operation, TransactionBuilder, rpc } = await sdk();
+  const [code, issuer] = asset.split(":");
+  const whole = units / 10_000_000n;
+  const frac = (units % 10_000_000n).toString().padStart(7, "0");
+  const server = new rpc.Server(rpcUrl);
+  const source = await server.getAccount(account.address);
+  const tx = new TransactionBuilder(source, { fee: BASE_FEE, networkPassphrase: passphrase })
+    .addOperation(Operation.payment({ destination: to, asset: new Asset(code!, issuer!), amount: `${whole}.${frac}` }))
+    .setTimeout(60)
+    .build();
+  tx.sign(Keypair.fromSecret(account.secret!));
+  const sent = await server.sendTransaction(tx);
+  if (sent.status === "ERROR") throw new Error("The cash-out payment was refused; check your peso balance");
+  const final = await server.pollTransaction(sent.hash, { attempts: 30 });
+  if (final.status !== rpc.Api.GetTransactionStatus.SUCCESS) throw new Error("The cash-out payment failed on Stellar");
+  return sent.hash;
+}
+
 function bytesToBase64(bytes: Uint8Array): string {
   let binary = "";
   for (const b of bytes) binary += String.fromCharCode(b);
