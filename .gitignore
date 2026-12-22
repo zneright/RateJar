@@ -42,3 +42,6 @@ CLAUDE.local.md
 .DS_Store
 Thumbs.db
 *.log
+
+# demo videos (upload to YouTube instead of committing)
+videos/
