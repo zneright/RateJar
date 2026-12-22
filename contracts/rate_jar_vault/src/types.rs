@@ -40,6 +40,8 @@ pub enum VaultError {
     InvalidConfig = 32,
     /// The FX partner could not deliver the pesos (allowance or balance).
     PartnerLiquidityUnavailable = 33,
+    /// Every token the vault holds already belongs to a jar or an order.
+    NothingUnassigned = 34,
 }
 
 /// Who may approve a one-time override out of a jar.

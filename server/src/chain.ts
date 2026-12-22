@@ -5,7 +5,7 @@
 // values (bigint, strings, objects for structs/enums) convert automatically.
 // Every failure is rethrown as a ChainError carrying a decoded error name.
 
-import { Keypair, contract, encodeMuxedContractAddress, rpc } from "@stellar/stellar-sdk";
+import { Keypair, StrKey, contract, encodeMuxedContractAddress, rpc, type xdr } from "@stellar/stellar-sdk";
 import { config } from "./config.js";
 import { db } from "./db.js";
 import { decodeError, errorLabel, type DecodedError, type KnownContracts } from "./errorDecoder.js";
@@ -37,6 +37,28 @@ export function knownContracts(): KnownContracts {
 
 export function decode(error: unknown): DecodedError {
   return decodeError(error, knownContracts());
+}
+
+/**
+ * Decodes a failed simulation. RPC may send only `HostError: Error(Contract, #2)`
+ * as text and the diagnostic events separately, so the events are written back
+ * as log lines (newest first) for the decoder to see which contract failed.
+ */
+export function decodeSimulation(sim: { error: string; events?: xdr.DiagnosticEvent[] }): DecodedError {
+  return decode([sim.error, ...contractErrorLines(sim.events ?? [])].join("\n"));
+}
+
+export function contractErrorLines(events: xdr.DiagnosticEvent[]): string[] {
+  const lines: string[] = [];
+  for (const { event } of events) {
+    if (!event.contractId || event.body.type !== "v0") continue;
+    for (const topic of event.body.v0.topics) {
+      if (topic.type !== "scvError" || topic.error.type !== "sceContract") continue;
+      const id = StrKey.encodeContract(Buffer.from(event.contractId.toString(), "hex"));
+      lines.unshift(`contract:${id}, topics:[error, Error(Contract, #${topic.error.contractCode})]`);
+    }
+  }
+  return lines;
 }
 
 export function txUrl(hash: string): string {
@@ -157,7 +179,7 @@ async function invokeNow<T>(
     // Surface a failed simulation as the contract's own error; otherwise the
     // co-signer step below fails first with a generic "no auth entries" message.
     if (tx.simulation && rpc.Api.isSimulationError(tx.simulation)) {
-      throw new ChainError(decode(tx.simulation.error), method);
+      throw new ChainError(decodeSimulation(tx.simulation), method);
     }
     for (const coSigner of coSigners) {
       await tx.signAuthEntries({
@@ -187,7 +209,7 @@ export async function dryRun(
     if (typeof fn !== "function") throw new Error(`Unknown contract method ${method}`);
     const tx = await fn.call(client, args);
     if (tx.simulation && rpc.Api.isSimulationError(tx.simulation)) {
-      return { ok: false, error: decode(tx.simulation.error) };
+      return { ok: false, error: decodeSimulation(tx.simulation) };
     }
     return { ok: true, result: unwrapResult(tx.result) };
   } catch (error) {

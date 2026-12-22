@@ -1026,3 +1026,208 @@ fn pq_lock_rejects_the_owner_signing_alone() {
     }]);
     assert!(t.vault.try_set_jar_recipient(&t.jars.tuition, &recipient).is_err());
 }
+
+/// Regression: a stolen owner key must not get around the lock by adding a jar
+/// that pays the thief and moving money into it with an override.
+#[test]
+fn pq_lock_also_guards_new_jars() {
+    use soroban_sdk::{testutils::{MockAuth, MockAuthInvoke}, IntoVal};
+
+    let t = setup();
+    let guardian = Address::generate(&t.env);
+    t.vault.set_pq_guardian(&Some(guardian.clone()));
+    t.vault
+        .create_jar(&JarKind::Rent, &TrustTier::Locked, &t.family, &0);
+    assert_eq!(signers(&t), std::vec![t.owner.clone(), guardian]);
+
+    let thief = Address::generate(&t.env);
+    let args = (JarKind::Other, TrustTier::Everyday, thief.clone(), 0i128).into_val(&t.env);
+    t.env.mock_auths(&[MockAuth {
+        address: &t.owner,
+        invoke: &MockAuthInvoke {
+            contract: &t.vault_id,
+            fn_name: "create_jar",
+            args,
+            sub_invokes: &[],
+        },
+    }]);
+    assert!(t
+        .vault
+        .try_create_jar(&JarKind::Other, &TrustTier::Everyday, &thief, &0)
+        .is_err());
+    assert_eq!(t.vault.jars().len(), 5);
+}
+
+// ----- Money sent without a jar -------------------------------------------
+
+#[test]
+fn plain_peso_transfer_is_unassigned_until_the_owner_files_it() {
+    let t = setup();
+    t.deposit(t.jars.groceries, 100 * PESO);
+    t.peso.transfer(&t.owner, &t.vault_id, &(40 * PESO));
+    assert_eq!(t.jar_balance(t.jars.groceries), 100 * PESO);
+    assert_eq!(t.vault.unassigned_pesos(), 40 * PESO);
+
+    assert_eq!(t.vault.assign_pesos(&t.jars.tuition), 40 * PESO);
+    assert_eq!(signers(&t), std::vec![t.owner.clone()]);
+    assert_eq!(t.jar_balance(t.jars.tuition), 40 * PESO);
+    assert_eq!(t.jar_balance(t.jars.groceries), 100 * PESO);
+    assert_eq!(
+        t.vault.try_assign_pesos(&t.jars.tuition),
+        Err(Ok(VaultError::NothingUnassigned))
+    );
+}
+
+#[test]
+fn stray_usdc_is_recovered_without_touching_escrow() {
+    let t = setup();
+    let order_id = t.order(DeadlineFallback::Refund);
+    assert_eq!(
+        t.vault.try_recover_usdc(),
+        Err(Ok(VaultError::NothingUnassigned))
+    );
+    t.usdc.transfer(&t.owner, &t.vault_id, &(7 * USDC));
+    let before = t.usdc.balance(&t.owner);
+    assert_eq!(t.vault.recover_usdc(), 7 * USDC);
+    assert_eq!(signers(&t), std::vec![t.owner.clone()]);
+    assert_eq!(t.usdc.balance(&t.owner), before + 7 * USDC);
+
+    // The escrow is still whole: the order refunds in full.
+    assert_eq!(t.usdc.balance(&t.vault_id), 200 * USDC);
+    t.vault.cancel_order(&order_id);
+    assert_eq!(t.usdc.balance(&t.vault_id), 0);
+}
+
+#[test]
+fn a_jar_cannot_pay_the_vault_itself() {
+    let t = setup();
+    assert_eq!(
+        t.vault
+            .try_create_jar(&JarKind::Other, &TrustTier::Everyday, &t.vault_id, &0),
+        Err(Ok(VaultError::InvalidConfig))
+    );
+    assert_eq!(
+        t.vault.try_set_jar_recipient(&t.jars.tuition, &t.vault_id),
+        Err(Ok(VaultError::InvalidConfig))
+    );
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #32)")]
+fn constructor_rejects_one_token_for_both_sides() {
+    let t = setup();
+    t.env.register(
+        RateJarVault,
+        (
+            t.owner.clone(),
+            t.usdc.address.clone(),
+            t.usdc.address.clone(),
+            t.partner.clone(),
+            t.guard.address.clone(),
+            t.recorder.clone(),
+        ),
+    );
+}
+
+#[test]
+fn a_quiet_vault_outlives_its_longest_order() {
+    use soroban_sdk::testutils::{storage::Persistent, Deployer};
+
+    let t = setup();
+    let order_id = t.order(DeadlineFallback::Refund);
+    let ninety_days = 90 * DAY_IN_LEDGERS;
+    assert!(t.env.deployer().get_contract_instance_ttl(&t.vault_id) > ninety_days);
+    // The shared code entry must not be dragged along: its rent is what hurts.
+    assert!(t.env.deployer().get_contract_code_ttl(&t.vault_id) <= CODE_TTL_EXTEND_TO);
+    t.env.as_contract(&t.vault_id, || {
+        assert!(t.env.storage().persistent().get_ttl(&DataKey::Order(order_id)) > ninety_days);
+    });
+}
+
+// ----- Solvency ------------------------------------------------------------
+
+impl T<'_> {
+    /// The vault holds exactly its jars' pesos and its pending orders' USDC.
+    fn assert_solvent(&self) {
+        let in_jars: i128 = self.vault.jars().iter().map(|j| j.balance).sum();
+        let mut escrowed = 0;
+        for id in 1..=self.vault.order_count() {
+            let order = self.vault.order(&id);
+            if order.status == OrderStatus::Pending {
+                escrowed += order.amount;
+            }
+        }
+        assert_eq!(self.peso.balance(&self.vault_id), in_jars);
+        assert_eq!(self.usdc.balance(&self.vault_id), escrowed);
+        assert_eq!(self.vault.unassigned_pesos(), 0);
+        assert_eq!(self.vault.unassigned_usdc(), 0);
+        assert!(self.vault.jars().iter().all(|j| j.balance >= 0));
+    }
+}
+
+/// Runs long pseudo-random mixes of every money-moving call and checks after
+/// each one that nothing was created, lost or double-spent.
+#[test]
+fn vault_stays_solvent_through_random_operations() {
+    for seed in 1..=6u64 {
+        let t = setup();
+        t.env.cost_estimate().budget().reset_unlimited();
+        let mut x = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        let mut next = |bound: u64| {
+            // xorshift64: deterministic, so a failure always reproduces.
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            x % bound
+        };
+        let mut now = NOW;
+        for _ in 0..80 {
+            let jar = 1 + next(4);
+            let amount = 1 + i128::from(next(90)) * PESO + i128::from(next(10_000_000));
+            // Many of these are refused on purpose; a refusal must not move money.
+            match next(8) {
+                0 => {
+                    let _ = t.vault.try_create_order(
+                        &amount,
+                        &php(5_800 + i128::from(next(120))),
+                        &(next(300) as u32),
+                        &php(5_600),
+                        &t.splits(),
+                        &(now + HOUR + next(48) * HOUR),
+                        &if next(2) == 0 { DeadlineFallback::Refund } else { DeadlineFallback::SendAtCurrent },
+                        &hash(&t.env, 1),
+                    );
+                }
+                1 | 2 => {
+                    let id = 1 + next(t.vault.order_count() + 1);
+                    let _ = t.vault.try_trigger_order(&id);
+                }
+                3 => {
+                    let _ = t.vault.try_cancel_order(&(1 + next(t.vault.order_count() + 1)));
+                }
+                4 => {
+                    let _ = t.vault.try_claim_from_jar(&jar, &amount);
+                }
+                5 => t.deposit(jar, amount),
+                6 => {
+                    let target = 1 + (jar % 4);
+                    let id = t.request(jar, target, amount);
+                    let approvers = if next(2) == 0 { vec![&t.env, t.owner.clone()] } else { t.cosigners() };
+                    let _ = t.vault.try_approve_override(&id, &approvers);
+                    let _ = t.vault.try_approve_override(&id, &approvers);
+                }
+                _ => {
+                    now += next(20) * HOUR;
+                    t.env.ledger().set_timestamp(now);
+                    if next(5) == 0 {
+                        t.guard.set_error(&GuardError::StalePrice);
+                    } else {
+                        t.guard.set_rate(&php(5_700 + i128::from(next(250))));
+                    }
+                }
+            }
+            t.assert_solvent();
+        }
+        assert!(t.vault.order_count() > 0);
+    }
+}

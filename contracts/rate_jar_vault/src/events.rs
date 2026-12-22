@@ -120,3 +120,15 @@ pub struct PqGuardianSet {
 pub struct FreezeSet {
     pub frozen: bool,
 }
+
+#[contractevent(topics = ["vault", "assigned"])]
+pub struct PesosAssigned {
+    #[topic]
+    pub jar_id: u64,
+    pub amount: i128,
+}
+
+#[contractevent(topics = ["vault", "recovered"])]
+pub struct UsdcRecovered {
+    pub amount: i128,
+}

@@ -1,6 +1,7 @@
 // Application chrome: fixed 232px sidebar (bottom nav on mobile), top bar with
 // Testnet pill, role switcher, account chip, Exit demo / Log out and Judge Playground trigger.
 
+import { FrozenBanner } from "./VaultSafety";
 import { TxOverlay } from "./TxOverlay";
 import { FlaskConical, LayoutGrid, LogOut, PiggyBank, Receipt, ShieldCheck, X } from "lucide-react";
 import { BrandLockup } from "./BrandMark";
@@ -293,6 +294,7 @@ export function Shell({ children }: { children: ReactNode }) {
             as each role with its Testnet key.
           </div>
         )}
+        <FrozenBanner />
         {stateError && (
           <div className="border-b border-blocked/30 bg-blocked/10 px-6 py-2.5 text-[13px] text-blocked">
             Can't reach the RateJar API: {stateError}

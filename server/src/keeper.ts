@@ -35,7 +35,7 @@ interface OverrideView {
   expires_ts: bigint;
 }
 
-const QUIET_SKIPS = new Set(["TargetNotReached", "EffectiveRateBelowFloor"]);
+const QUIET_SKIPS = new Set(["TargetNotReached", "EffectiveRateBelowFloor", "Frozen"]);
 // Keyed "vault:id" so each household vault keeps its own progress.
 const finishedOrders = new Set<string>();
 const finishedOverrides = new Set<string>();
@@ -50,6 +50,8 @@ function log(event: KeeperEvent): KeeperEvent {
   db.prepare(
     "INSERT INTO keeper_log (kind, ref, outcome, detail, tx_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)",
   ).run(event.kind, event.ref, event.outcome, event.detail ?? null, event.txHash ?? null, nowSeconds());
+  // An outage logs a skip per order per cycle; keep the log bounded.
+  db.prepare("DELETE FROM keeper_log WHERE id <= (SELECT MAX(id) FROM keeper_log) - 1000").run();
   return event;
 }
 

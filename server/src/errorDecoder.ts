@@ -65,6 +65,7 @@ const VAULT: Table = {
   31: ["OracleUnavailable", "The oracle guard could not be reached."],
   32: ["InvalidConfig", "Invalid jar configuration."],
   33: ["PartnerLiquidityUnavailable", "The cash-out partner could not deliver the pesos right now; RateJar will retry."],
+  34: ["NothingUnassigned", "All the money in the vault already belongs to a jar or an order."],
 };
 
 const GUARD: Table = {

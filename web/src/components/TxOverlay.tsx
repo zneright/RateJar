@@ -23,6 +23,10 @@ const TITLES: Record<string, [working: string, done: string]> = {
   approve_override: ["Approving", "Approved"],
   set_emergency_cosigners: ["Saving the co-signers", "Co-signers saved"],
   set_pq_guardian: ["Updating the lock", "Lock updated"],
+  cash_out: ["Cashing out", "Handed to the cash-out partner"],
+  emergency_freeze: ["Updating the freeze", "Done"],
+  assign_pesos: ["Putting money in the jar", "Money in the jar"],
+  recover_usdc: ["Returning your dollars", "Back in your wallet"],
   record_receipt: ["Recording the receipt", "Receipt recorded"],
 };
 
@@ -49,7 +53,7 @@ function Step({ state, icon, children }: { state: "done" | "now" | "later"; icon
 }
 
 export function TxOverlay() {
-  const { tx, trackTx, state, mode, account, config } = useApp();
+  const { tx, trackTx, state, config } = useApp();
   const done = tx?.stage === "done";
 
   useEffect(() => {
@@ -121,7 +125,7 @@ export function TxOverlay() {
               Sending to Stellar
             </Step>
           </ol>
-          {isClaim && done && mode === "household" && account?.kind === "local" && config?.cashOutPartner && (
+          {isClaim && done && config?.cashOutPartner && jarMoney(state).peso && (
             <button
               type="button"
               onClick={() => {

@@ -28,6 +28,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 NETWORK=testnet
+# The CLI also reads .env, where an unquoted passphrase does not parse. Set both
+# here so the script never depends on it.
+export STELLAR_RPC_URL=https://soroban-testnet.stellar.org
+export STELLAR_NETWORK_PASSPHRASE="Test SDF Network ; September 2015"
 TOKEN_MODE_FROM_ENV="${TOKEN_MODE:-}"
 TOKEN_MODE="${TOKEN_MODE:-circle}"
 FRESH=0
@@ -54,10 +58,27 @@ TEST_ISSUER=ratejar-test-issuer
 log() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 info() { printf '    %s\n' "$*"; }
 
+# The hosted server signs with the keeper key too, so a sequence number can be
+# taken between building and sending. TxBadSeq means the transaction was never
+# applied, so only that error is retried.
+resend() { # resend <command...>
+  local attempt err status
+  err=$(mktemp)
+  for attempt in 1 2 3 4 5; do
+    status=0
+    "$@" 2>"$err" || status=$?
+    if [[ $status -eq 0 ]] || ! grep -q TxBadSeq "$err"; then break; fi
+    sleep $((attempt * 2))
+  done
+  cat "$err" >&2
+  rm -f "$err"
+  return "$status"
+}
+
 invoke() { # invoke <contract> <source> <fn> [args...]
   local id=$1 src=$2
   shift 2
-  stellar contract invoke --network "$NETWORK" --id "$id" --source-account "$src" -- "$@"
+  resend stellar contract invoke --network "$NETWORK" --id "$id" --source-account "$src" -- "$@"
 }
 
 view() { # view <contract> <fn> [args...]  (simulation only)
@@ -169,7 +190,7 @@ fi
 info "$TOKEN_LABEL  $TOKEN_ID"
 
 for id in $DEPLOYER $FAMILY $COSIGNER_A $COSIGNER_B $KEEPER; do
-  stellar tx new change-trust --network "$NETWORK" --source-account "$id" --line "$ASSET" >/dev/null
+  resend stellar tx new change-trust --network "$NETWORK" --source-account "$id" --line "$ASSET" >/dev/null
 done
 info "trustlines ready for owner, family, co-signers and keeper"
 
@@ -182,7 +203,7 @@ if ! view "$PESO_ID" decimals >/dev/null 2>&1; then
   stellar contract asset deploy --network "$NETWORK" --source-account "$DEPLOYER" --asset "$PESO_ASSET" >/dev/null
 fi
 for id in $DEPLOYER $FAMILY $COSIGNER_A $COSIGNER_B $KEEPER; do
-  stellar tx new change-trust --network "$NETWORK" --source-account "$id" --line "$PESO_ASSET" >/dev/null
+  resend stellar tx new change-trust --network "$NETWORK" --source-account "$id" --line "$PESO_ASSET" >/dev/null
 done
 info "TPHP (RateJar test peso)  $PESO_ID"
 peso_balance=$(view "$PESO_ID" balance --id "$KEEPER_G" | tr -d '"')

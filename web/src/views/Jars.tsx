@@ -2,6 +2,7 @@ import { Fingerprint, Link2, PiggyBank, Plus, QrCode } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { useEffect, useState } from "react";
 import { CashOutCard } from "../components/CashOut";
+import { FreezeCard, UnassignedMoney } from "../components/VaultSafety";
 import { JarSetup } from "../components/JarSetup";
 import { SendMoneyForm } from "../components/SendMoney";
 import { JarVessel } from "../components/JarVessel";
@@ -238,7 +239,7 @@ function JarCard({ jar, share, level }: { jar: Jar; share: number; level: number
               <span className="shrink-0 text-fg-3" title="CAP-84 muxed address: the vault plus this jar's number">Jar address</span>
               <Address value={jar.address} head={6} tail={8} />
             </div>
-            <p className="text-caption text-fg-3">Money sent to this address lands straight in this jar.</p>
+            <p className="text-caption text-fg-3">Apps that deposit through the vault use this address to reach this jar. A plain wallet transfer lands in the vault without a jar; the sender then files it.</p>
             <div className="flex items-center justify-between gap-3">
               <span className="shrink-0 text-fg-3">Payout account</span>
               <Address value={jar.recipient} head={4} tail={4} href={jar.recipient.startsWith("C") ? explorer.contract(jar.recipient) : explorer.account(jar.recipient)} />
@@ -357,7 +358,7 @@ export function Jars() {
   const { state, role, mode, memberView, account } = useApp();
   const jars = state?.jars;
   // Cash-out handles pesos; older USDC vaults don't offer it.
-  const paysMe = Boolean(state?.vault.pesoToken && account && jars?.some((j) => j.recipient === account.address));
+  const paysMe = Boolean(state?.vault.pesoToken && (mode === "demo" ? role === "family" : account && jars?.some((j) => j.recipient === account.address)));
   const [adding, setAdding] = useState(false);
   const isOfw = role === "ofw";
   const ready = Boolean(jars?.length);
@@ -402,6 +403,7 @@ export function Jars() {
         )
       ) : (
         <>
+          <UnassignedMoney />
           <JarShelf jars={jars} />
           {isOfw && (
             <Card id="send" title="Send money" className="mt-5 scroll-mt-24">
@@ -426,7 +428,8 @@ export function Jars() {
             <summary className="flex cursor-pointer list-none items-center gap-2 text-cell text-fg-2 hover:text-fg">
               <span className="transition-transform group-open:rotate-90" aria-hidden>›</span> Advanced security
             </summary>
-            <div className="mt-3">
+            <div className="mt-3 grid gap-5">
+              {isOfw && <FreezeCard />}
               <PqLockCard />
             </div>
           </details>

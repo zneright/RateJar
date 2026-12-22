@@ -4,13 +4,13 @@
 //!
 //! The guardian is a minimal contract account holding one ML-DSA-65 public
 //! key. When a vault owner turns the post-quantum lock on, the vault calls
-//! `guardian.require_auth()` next to `owner.require_auth()` before it changes
-//! a jar's payout address or lifts a freeze. The host then runs this
+//! `guardian.require_auth()` next to `owner.require_auth()` before it adds a
+//! jar, changes a jar's payout address or lifts a freeze. The host then runs this
 //! contract's `__check_auth`, which verifies an ML-DSA-65 signature over the
 //! authorization payload with `verify_sig_ml_dsa_65`.
 //!
 //! The guardian authorizes nothing else: every auth context must be a call to
-//! its own vault, to one of the three lock-protected functions. A stolen
+//! its own vault, to one of the four lock-protected functions. A stolen
 //! guardian key alone therefore can't move money, and a stolen Ed25519 owner
 //! key alone can't redirect payouts while the lock is on.
 //!
@@ -38,11 +38,16 @@ pub const SIGNATURE_LEN: usize = 3309;
 pub const CONTEXT: &[u8] = b"ratejar-pq-lock/v1";
 
 /// The only vault functions a guardian signature can authorize.
-pub const LOCK_PROTECTED: [&str; 3] = ["set_jar_recipient", "emergency_freeze", "set_pq_guardian"];
+pub const LOCK_PROTECTED: [&str; 4] =
+    ["create_jar", "set_jar_recipient", "emergency_freeze", "set_pq_guardian"];
 
 const DAY_IN_LEDGERS: u32 = 17_280;
-const INSTANCE_TTL_THRESHOLD: u32 = 7 * DAY_IN_LEDGERS;
-const INSTANCE_TTL_EXTEND_TO: u32 = 30 * DAY_IN_LEDGERS;
+// Matches the vault: the lock is used rarely, so keep it alive for long.
+const INSTANCE_TTL_THRESHOLD: u32 = 100 * DAY_IN_LEDGERS;
+const INSTANCE_TTL_EXTEND_TO: u32 = 120 * DAY_IN_LEDGERS;
+// The WASM is shared by every guardian and restores automatically if archived.
+const CODE_TTL_THRESHOLD: u32 = 7 * DAY_IN_LEDGERS;
+const CODE_TTL_EXTEND_TO: u32 = 30 * DAY_IN_LEDGERS;
 
 #[contracttype]
 #[derive(Clone)]
@@ -121,5 +126,8 @@ fn is_lock_protected(env: &Env, fn_name: &Symbol) -> bool {
 }
 
 fn extend_instance(env: &Env) {
-    env.storage().instance().extend_ttl(INSTANCE_TTL_THRESHOLD, INSTANCE_TTL_EXTEND_TO);
+    let guardian = env.current_contract_address();
+    let deployer = env.deployer();
+    deployer.extend_ttl_for_contract_instance(guardian.clone(), INSTANCE_TTL_THRESHOLD, INSTANCE_TTL_EXTEND_TO);
+    deployer.extend_ttl_for_code(guardian, CODE_TTL_THRESHOLD, CODE_TTL_EXTEND_TO);
 }

@@ -174,7 +174,7 @@ export function HouseholdPanel() {
       }
       action={
         isOfw && (
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button size="sm" busy={busy === "family"} onClick={() => makeInvite("family")}>
               <UserPlus className="size-3.5" /> Invite family
             </Button>

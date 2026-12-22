@@ -60,13 +60,13 @@ export function PqLockCard() {
             <Address value={guardian} head={4} tail={4} />
           </div>
           <p className="text-body text-fg-2">
-            Changing who a jar pays out to, or unfreezing the vault, now needs two signatures: your usual key and a quantum-safe
+            Adding a jar, changing who a jar pays out to, or unfreezing the vault now needs two signatures: your usual key and a quantum-safe
             ML-DSA-65 key. A stolen usual key alone can't redirect your family's money.
           </p>
           {isOfw && !keyHere && (
             <p className="rounded-lg border border-pending/30 bg-pending/5 px-4 py-3 text-cell text-fg-2">
               <KeyRound className="mr-1.5 inline size-3.5 text-pending" />
-              The quantum-safe key is on the device that turned the lock on. Use that device to change payouts.
+              The quantum-safe key is on the device that turned the lock on. Use that device to add jars or change payouts.
             </p>
           )}
           {isOfw && keyHere && (
@@ -78,7 +78,7 @@ export function PqLockCard() {
       ) : (
         <div className="space-y-3">
           <p className="text-body text-fg-2">
-            Adds a second, quantum-safe key. When it's on, nobody can change who a jar pays out to with your usual key alone.
+            Adds a second, quantum-safe key. When it's on, nobody can add a jar or change who one pays out to with your usual key alone.
           </p>
           {isOfw ? (
             <Button size="sm" busy={busy} onClick={turnOn}>

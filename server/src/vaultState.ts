@@ -111,9 +111,19 @@ async function range<T>(count: number, load: (id: bigint) => Promise<T>, limit =
   return Promise.all(ids.map(load));
 }
 
+/** Views added in later vault versions; null on a vault deployed before them. */
+async function optionalAmount(vault: string, view: string): Promise<string | null> {
+  try {
+    return (await query<bigint>(vault, view)).toString();
+  } catch (error) {
+    if (String((error as Error)?.message ?? error).includes("has no method")) return null;
+    throw error;
+  }
+}
+
 async function loadSnapshot(vault: string) {
   const guard = config.contracts.oracleGuard;
-  const [vaultConfig, jars, cosigners, orderCount, overrideCount, lastAccepted, pqGuardian] = await Promise.all([
+  const [vaultConfig, jars, cosigners, orderCount, overrideCount, lastAccepted, pqGuardian, strayPesos, strayUsdc] = await Promise.all([
     query<{ owner: string; token: string; peso_token?: string; frozen: boolean; receipt_recorder: string }>(vault, "config"),
     query<RawJar[]>(vault, "jars"),
     query<string[]>(vault, "cosigners"),
@@ -129,6 +139,8 @@ async function loadSnapshot(vault: string) {
         throw error;
       },
     ),
+    optionalAmount(vault, "unassigned_pesos"),
+    optionalAmount(vault, "unassigned_usdc"),
   ]);
   const [orders, overrides] = await Promise.all([
     range(Number(orderCount), (id) => query<RawOrder>(vault, "order", { order_id: id })),
@@ -148,6 +160,8 @@ async function loadSnapshot(vault: string) {
     cosigners,
     /** CAP-87 post-quantum lock: an ML-DSA-65 guardian co-signs payout changes and unfreezing. */
     pqLock: pqGuardian,
+    /** Tokens sent to the vault by a plain transfer, in no jar; null on older vaults. */
+    unassigned: strayPesos === null || strayUsdc === null ? null : { pesos: strayPesos, usdc: strayUsdc },
     jars: jars.map((jar) => mapJar(vault, jar)),
     orders: orders.map(mapOrder).reverse(),
     overrides: overrides.map(mapOverride).reverse(),

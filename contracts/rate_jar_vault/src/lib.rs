@@ -12,6 +12,10 @@
 //! * Settlement locks the rate: in the same transaction the FX partner pays
 //!   `amount x effective_rate` in the peso token (from an allowance it gave
 //!   this vault) and receives the USDC. Jars hold, and pay out, pesos.
+//! * Tokens sent to the vault with a plain transfer (not through
+//!   `deposit_to_jar`) belong to no jar. They are never counted as jar money;
+//!   the owner files them with `assign_pesos` or gets them back with
+//!   `recover_usdc`, neither of which can touch jars or escrowed orders.
 //! * Receipts, override notes and Travel-Rule attestations are recorded as
 //!   SHA-256 hashes only. No personal data is stored on-chain.
 //!
@@ -46,11 +50,15 @@ const OVERRIDE_LIFETIME_SECS: u64 = 48 * 60 * 60;
 const FAST_LANE_WINDOW_SECS: u64 = 30 * 24 * 60 * 60;
 
 const DAY_IN_LEDGERS: u32 = 17_280;
-const INSTANCE_TTL_THRESHOLD: u32 = 7 * DAY_IN_LEDGERS;
-const INSTANCE_TTL_EXTEND_TO: u32 = 30 * DAY_IN_LEDGERS;
-const PERSISTENT_TTL_THRESHOLD: u32 = 30 * DAY_IN_LEDGERS;
-// Covers the longest order horizon (90 days) with margin.
-const PERSISTENT_TTL_EXTEND_TO: u32 = 120 * DAY_IN_LEDGERS;
+const TTL_THRESHOLD: u32 = 100 * DAY_IN_LEDGERS;
+// Covers the longest order horizon (90 days) with margin, for the instance as
+// well as each entry: a quiet vault must outlive the order it is holding.
+const TTL_EXTEND_TO: u32 = 120 * DAY_IN_LEDGERS;
+// The WASM is one large entry shared by every vault, and rent grows with size
+// (120 days of it cost 400 XLM on Testnet). The network restores archived code
+// automatically, so it gets a shorter lifetime.
+const CODE_TTL_THRESHOLD: u32 = 7 * DAY_IN_LEDGERS;
+const CODE_TTL_EXTEND_TO: u32 = 30 * DAY_IN_LEDGERS;
 
 #[contracttype]
 #[derive(Clone)]
@@ -60,6 +68,8 @@ enum DataKey {
     JarCount,
     NextOrderId,
     NextOverrideId,
+    /// USDC held for pending orders.
+    Escrowed,
     Jar(u64),
     Order(u64),
     Receipt(BytesN<32>),
@@ -84,6 +94,12 @@ impl RateJarVault {
         oracle_guard: Address,
         receipt_recorder: Address,
     ) {
+        // Jar pesos and escrowed USDC are accounted separately, and the
+        // partner must be a third party for the swap to mean anything.
+        let vault = env.current_contract_address();
+        if token == peso_token || fx_partner == owner || fx_partner == vault || owner == vault {
+            panic_with_error!(&env, VaultError::InvalidConfig);
+        }
         let config = VaultConfig {
             owner,
             token,
@@ -98,6 +114,7 @@ impl RateJarVault {
         storage.set(&DataKey::JarCount, &0u64);
         storage.set(&DataKey::NextOrderId, &1u64);
         storage.set(&DataKey::NextOverrideId, &1u64);
+        storage.set(&DataKey::Escrowed, &0i128);
         storage.set(&DataKey::Cosigners, &Vec::<Address>::new(&env));
         extend_instance(&env);
     }
@@ -108,6 +125,10 @@ impl RateJarVault {
 
     /// Creates a jar and returns its id (1-based). The jar's deposit address
     /// is this contract's address muxed with that id (`W...`).
+    ///
+    /// With the post-quantum lock on this needs the guardian too: a new jar
+    /// names a new payout address, so otherwise a stolen owner key could add
+    /// its own jar and move money into it with an override.
     pub fn create_jar(
         env: Env,
         kind: JarKind,
@@ -117,9 +138,11 @@ impl RateJarVault {
     ) -> Result<u64, VaultError> {
         let config = load_config(&env);
         config.owner.require_auth();
+        require_pq_guardian(&env);
         if fast_lane_cap < 0 || (fast_lane_cap > 0 && tier != TrustTier::Emergency) {
             return Err(VaultError::InvalidConfig);
         }
+        ensure_payable(&env, &recipient)?;
         let count: u64 = env.storage().instance().get(&DataKey::JarCount).unwrap();
         if count >= MAX_JARS {
             return Err(VaultError::TooManyJars);
@@ -168,6 +191,7 @@ impl RateJarVault {
         let config = load_config(&env);
         config.owner.require_auth();
         require_pq_guardian(&env);
+        ensure_payable(&env, &recipient)?;
         let mut jar = load_jar(&env, jar_id)?;
         jar.recipient = recipient.clone();
         save_jar(&env, &jar);
@@ -195,8 +219,8 @@ impl RateJarVault {
     /// Turns the CAP-87 post-quantum lock on, swaps its key, or turns it off.
     ///
     /// The guardian is a `pq_guardian` contract account holding one ML-DSA-65
-    /// key. While it is set, changing a jar's payout address and lifting a
-    /// freeze need its signature next to the owner's. Setting a new guardian
+    /// key. While it is set, adding a jar, changing a jar's payout address and
+    /// lifting a freeze need its signature next to the owner's. Setting a new guardian
     /// needs that guardian's signature too (proof the key works before it can
     /// lock anything), and removing or replacing one needs the current
     /// guardian, so a stolen owner key alone can't switch the lock off.
@@ -297,6 +321,66 @@ impl RateJarVault {
     }
 
     // =====================================================================
+    // Money sent to the vault without a jar
+    // =====================================================================
+
+    /// Pesos held by the vault that belong to no jar: someone used a plain
+    /// token transfer. A contract can't see the mux id of a transfer it did
+    /// not run, so they can't be credited automatically.
+    pub fn unassigned_pesos(env: Env) -> Result<i128, VaultError> {
+        let config = load_config(&env);
+        let held = pesos(&env, &config).balance(&env.current_contract_address());
+        let mut in_jars: i128 = 0;
+        for jar in Self::jars(env.clone()).iter() {
+            in_jars = in_jars
+                .checked_add(jar.balance)
+                .ok_or(VaultError::ArithmeticOverflow)?;
+        }
+        Ok(held - in_jars)
+    }
+
+    /// USDC held by the vault beyond what pending orders escrow.
+    pub fn unassigned_usdc(env: Env) -> i128 {
+        let config = load_config(&env);
+        token(&env, &config).balance(&env.current_contract_address()) - load_escrowed(&env)
+    }
+
+    /// The owner puts all unassigned pesos into one jar. Returns the amount.
+    pub fn assign_pesos(env: Env, jar_id: u64) -> Result<i128, VaultError> {
+        let config = load_config(&env);
+        ensure_not_frozen(&config)?;
+        config.owner.require_auth();
+        let mut jar = load_jar(&env, jar_id)?;
+        let amount = Self::unassigned_pesos(env.clone())?;
+        if amount <= 0 {
+            return Err(VaultError::NothingUnassigned);
+        }
+        jar.balance = jar
+            .balance
+            .checked_add(amount)
+            .ok_or(VaultError::ArithmeticOverflow)?;
+        save_jar(&env, &jar);
+        extend_instance(&env);
+        PesosAssigned { jar_id, amount }.publish(&env);
+        Ok(amount)
+    }
+
+    /// Returns unassigned USDC to the owner. Escrow for pending orders is out
+    /// of reach, and like `cancel_order` this works while frozen.
+    pub fn recover_usdc(env: Env) -> Result<i128, VaultError> {
+        let config = load_config(&env);
+        config.owner.require_auth();
+        let amount = Self::unassigned_usdc(env.clone());
+        if amount <= 0 {
+            return Err(VaultError::NothingUnassigned);
+        }
+        token(&env, &config).transfer(&env.current_contract_address(), &config.owner, &amount);
+        extend_instance(&env);
+        UsdcRecovered { amount }.publish(&env);
+        Ok(amount)
+    }
+
+    // =====================================================================
     // Target-rate orders
     // =====================================================================
 
@@ -335,6 +419,7 @@ impl RateJarVault {
         validate_splits(&env, &splits)?;
 
         token(&env, &config).transfer(&config.owner, env.current_contract_address(), &amount);
+        add_escrow(&env, amount)?;
 
         let id: u64 = env.storage().instance().get(&DataKey::NextOrderId).unwrap();
         env.storage().instance().set(&DataKey::NextOrderId, &(id + 1));
@@ -379,6 +464,7 @@ impl RateJarVault {
         }
         order.status = OrderStatus::Cancelled;
         save_order(&env, &order);
+        add_escrow(&env, -order.amount)?;
         token(&env, &config).transfer(&env.current_contract_address(), &order.owner, &order.amount);
         extend_instance(&env);
         OrderCancelled {
@@ -471,6 +557,8 @@ impl RateJarVault {
             None => None,
         };
 
+        // Settled or refunded, the USDC leaves escrow either way.
+        add_escrow(&env, -order.amount)?;
         let status = match outcome {
             Some((rate, effective, peso_amount)) => {
                 let allocations = allocate(&env, &order, peso_amount)?;
@@ -882,6 +970,31 @@ fn ensure_not_frozen(config: &VaultConfig) -> Result<(), VaultError> {
     }
 }
 
+/// A jar that pays the vault itself could never be claimed.
+fn ensure_payable(env: &Env, recipient: &Address) -> Result<(), VaultError> {
+    if *recipient == env.current_contract_address() {
+        Err(VaultError::InvalidConfig)
+    } else {
+        Ok(())
+    }
+}
+
+fn load_escrowed(env: &Env) -> i128 {
+    env.storage()
+        .instance()
+        .get(&DataKey::Escrowed)
+        .unwrap_or(0)
+}
+
+fn add_escrow(env: &Env, delta: i128) -> Result<(), VaultError> {
+    let next = load_escrowed(env)
+        .checked_add(delta)
+        .filter(|total| *total >= 0)
+        .ok_or(VaultError::ArithmeticOverflow)?;
+    env.storage().instance().set(&DataKey::Escrowed, &next);
+    Ok(())
+}
+
 fn token<'a>(env: &'a Env, config: &VaultConfig) -> TokenClient<'a> {
     TokenClient::new(env, &config.token)
 }
@@ -909,15 +1022,16 @@ fn require_pq_guardian(env: &Env) {
 }
 
 fn extend_instance(env: &Env) {
-    env.storage()
-        .instance()
-        .extend_ttl(INSTANCE_TTL_THRESHOLD, INSTANCE_TTL_EXTEND_TO);
+    let vault = env.current_contract_address();
+    let deployer = env.deployer();
+    deployer.extend_ttl_for_contract_instance(vault.clone(), TTL_THRESHOLD, TTL_EXTEND_TO);
+    deployer.extend_ttl_for_code(vault, CODE_TTL_THRESHOLD, CODE_TTL_EXTEND_TO);
 }
 
 fn persist<V: soroban_sdk::IntoVal<Env, soroban_sdk::Val>>(env: &Env, key: &DataKey, value: &V) {
     let storage = env.storage().persistent();
     storage.set(key, value);
-    storage.extend_ttl(key, PERSISTENT_TTL_THRESHOLD, PERSISTENT_TTL_EXTEND_TO);
+    storage.extend_ttl(key, TTL_THRESHOLD, TTL_EXTEND_TO);
 }
 
 fn load_persistent<V: soroban_sdk::TryFromVal<Env, soroban_sdk::Val>>(
@@ -927,7 +1041,7 @@ fn load_persistent<V: soroban_sdk::TryFromVal<Env, soroban_sdk::Val>>(
     let storage = env.storage().persistent();
     let value = storage.get(key);
     if value.is_some() {
-        storage.extend_ttl(key, PERSISTENT_TTL_THRESHOLD, PERSISTENT_TTL_EXTEND_TO);
+        storage.extend_ttl(key, TTL_THRESHOLD, TTL_EXTEND_TO);
     }
     value
 }

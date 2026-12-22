@@ -77,6 +77,8 @@ export interface VaultState {
   lastAccepted: { rate: string; timestamp: number; sourcesUsed: number } | null;
   /** CAP-87 post-quantum lock; vaults deployed before it can't have one. */
   pqLock: { supported: boolean; guardian: string | null };
+  /** Tokens sent to the vault by a plain transfer, in no jar; null on older vaults. */
+  unassigned?: { pesos: string; usdc: string } | null;
 }
 
 export interface AppConfig {
@@ -228,12 +230,26 @@ export class ApiError extends Error {
   }
 }
 
+const WAKING_UP = "The RateJar server is waking up. Give it a few seconds, then try again.";
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const res = await fetch(path, { ...init, headers: { ...authHeader(), ...(init.headers as Record<string, string> | undefined) } });
+  let res: Response;
+  try {
+    res = await fetch(path, { ...init, headers: { ...authHeader(), ...(init.headers as Record<string, string> | undefined) } });
+  } catch {
+    throw new ApiError("Can't reach RateJar. Check your connection and try again.", 0);
+  }
   const text = await res.text();
-  const body = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+  let body: Record<string, unknown> = {};
+  try {
+    if (text) body = JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    // A gateway answers with an HTML page while the free-tier server wakes up.
+    throw new ApiError(WAKING_UP, res.status);
+  }
   if (!res.ok) {
-    throw new ApiError(String(body.error ?? res.statusText), res.status, body.decoded as DecodedError | undefined);
+    const gateway = !body.error && res.status >= 502 && res.status <= 504;
+    throw new ApiError(gateway ? WAKING_UP : String(body.error ?? res.statusText), res.status, body.decoded as DecodedError | undefined);
   }
   return body as T;
 }
@@ -360,12 +376,16 @@ export const api = {
     request<{ request: SigningRequest; result?: TxResult }>(`/api/tx/${id}/signatures`, json({ entry, as })),
   pqGuardian: (vaultId: string, publicKey: string) =>
     request<{ guardian: string; keyHash: string; hash: string; url: string }>("/api/pq/guardian", json({ vault: vaultId, publicKey })),
+  /** My finished cash-outs, newest first. */
+  cashOuts: () => request<{ cashOuts: { summary: string; hash: string; url: string; createdAt: number }[] }>("/api/cash-outs"),
   txPending: (vaultId: string) => request<{ requests: SigningRequest[] }>(withQuery("/api/tx/pending", vaultParam(vaultId))),
 
   demoRoles: () =>
     request<{ roles: { owner: string | null; family: string | null; cosignerA: string | null; cosignerB: string | null } }>(
       "/api/demo/roles",
     ),
+  /** Claimed pesos the shared demo family member still holds. */
+  demoWallet: () => request<{ pesoBalance: string | null }>("/api/demo/wallet"),
   demoAct: (role: DemoRole, method: string, args: Record<string, unknown>) =>
     request<TxResult & { demoSigner: true }>("/api/demo/act", json({ role, method, args })),
   demoFx: (mode: "spike" | "stale" | "restore") => request<{ fxMode: string }>(`/api/demo/fx/${mode}`, { method: "POST" }),

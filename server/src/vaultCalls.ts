@@ -11,6 +11,8 @@ export class VaultCallError extends Error {}
 const HASH = /^[0-9a-f]{64}$/;
 const ADDRESS = /^[GC][A-Z2-7]{55}$/;
 const JAR_KINDS = ["Groceries", "Tuition", "Utilities", "Emergency", "Rent", "Savings", "Medical", "Other"];
+/** Where the simulated cash-out partner "pays out". Labels only; no account details. */
+export const CASH_OUT_TARGETS: Record<string, string> = { gcash: "GCash", maya: "Maya", bank: "Bank (InstaPay)" };
 const TIERS = ["Locked", "Everyday", "Emergency"];
 
 function u64(value: unknown, field: string): bigint {
@@ -41,7 +43,25 @@ function address(value: unknown, field: string): string {
 
 const unit = (tag: string) => ({ tag, values: undefined });
 
+/** ₱ amount for a summary, from 7-decimal units (rounded down to centavos). */
+function pesoText(units: bigint): string {
+  const centavos = units / 100_000n;
+  const whole = (centavos / 100n).toString().replace(/\B(?=(\d{3})+$)/g, ",");
+  return `₱${whole}.${(centavos % 100n).toString().padStart(2, "0")}`;
+}
+
+/** A positive cash-out amount plus its payout label, checked. */
+export function cashOutInput(a: Record<string, unknown>): { amount: bigint; summary: string } {
+  const amount = i128(a.amount, "amount");
+  if (amount <= 0n) throw new VaultCallError("Enter an amount above zero");
+  const label = Object.hasOwn(CASH_OUT_TARGETS, String(a.target)) ? CASH_OUT_TARGETS[String(a.target)] : undefined;
+  if (!label) throw new VaultCallError("Pick GCash, Maya or a bank");
+  return { amount, summary: `Cash out ${pesoText(amount)} to ${label}` };
+}
+
 export interface VaultCall {
+  /** Contract to call when it isn't the vault (cash-out pays from the caller's own wallet). */
+  contractId?: string;
   fn: string;
   args: Record<string, unknown>;
   /** Plain words for anyone asked to co-sign. */
@@ -54,6 +74,9 @@ export interface CallContext {
   /** Registered emergency co-signers (for 2-of-2 approvals). */
   cosigners: string[];
   owner: string;
+  /** Peso token and cash-out partner, when this deployment has them. */
+  pesoToken?: string;
+  cashOutPartner?: string;
 }
 
 export function buildVaultCall(method: string, a: Record<string, unknown>, ctx: CallContext): VaultCall {
@@ -115,6 +138,23 @@ export function buildVaultCall(method: string, a: Record<string, unknown>, ctx: 
         args: { guardian: a.guardian ? address(a.guardian, "guardian") : undefined },
         summary: a.guardian ? "Turn on the post-quantum lock" : "Turn off the post-quantum lock",
       };
+    case "emergency_freeze":
+      if (typeof a.frozen !== "boolean") throw new VaultCallError("frozen must be true or false");
+      return {
+        fn: "emergency_freeze",
+        args: { frozen: a.frozen },
+        summary: a.frozen ? "Freeze the vault" : "Unfreeze the vault",
+      };
+    case "assign_pesos":
+      return { fn: "assign_pesos", args: { jar_id: u64(a.jarId, "jarId") }, summary: `Put unassigned pesos in jar ${a.jarId}` };
+    case "recover_usdc":
+      return { fn: "recover_usdc", args: {}, summary: "Return unassigned dollars to the sender" };
+    case "cash_out": {
+      // A SEP-24-style withdrawal: the caller's own pesos go to the partner.
+      const { amount, summary } = cashOutInput(a);
+      if (!ctx.pesoToken || !ctx.cashOutPartner) throw new VaultCallError("Cash-out is not set up on this server");
+      return { contractId: ctx.pesoToken, fn: "transfer", args: { from: me, to: ctx.cashOutPartner, amount }, summary };
+    }
     case "set_emergency_cosigners": {
       const list = Array.isArray(a.cosigners) ? a.cosigners.map((c, i) => address(c, `cosigners[${i}]`)) : [];
       return { fn: "set_emergency_cosigners", args: { cosigners: list }, summary: "Register the emergency co-signers" };

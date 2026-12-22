@@ -98,7 +98,7 @@ export function Card({ id, title, action, children, className = "", padded = tru
   return (
     <section id={id} className={`card ${className}`}>
       {(title || action) && (
-        <header className="flex min-h-14 items-center justify-between gap-4 border-b border-line px-6 py-3">
+        <header className="flex min-h-14 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line px-6 py-3">
           <h2 className="text-card-title text-fg">{title}</h2>
           {action}
         </header>

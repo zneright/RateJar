@@ -22,7 +22,7 @@ import {
   scValToNative,
   xdr,
 } from "@stellar/stellar-sdk";
-import { ChainError, decode, server, txUrl, withSource } from "./chain.js";
+import { ChainError, decode, decodeSimulation, server, txUrl, withSource } from "./chain.js";
 import { config } from "./config.js";
 import { db, nowSeconds } from "./db.js";
 import { loadKeypair } from "./signers.js";
@@ -178,6 +178,8 @@ type ClientMethod = (args?: Record<string, unknown>) => Promise<contract.Assembl
  */
 export async function prepare(input: {
   vaultId: string;
+  /** Contract to call; the vault unless given (cash-out calls the peso token). */
+  contractId?: string;
   method: string;
   fn: string;
   args: Record<string, unknown>;
@@ -188,7 +190,7 @@ export async function prepare(input: {
   /** Ledgers the signatures stay valid: longer when a second person must sign. */
   ttlLedgers: number;
 }): Promise<SigningRequest | (SubmitResult & { submitted: true })> {
-  const client = await clientFor(input.vaultId);
+  const client = await clientFor(input.contractId ?? input.vaultId);
   const call = (client as unknown as Record<string, ClientMethod>)[input.fn];
   if (typeof call !== "function") throw new SponsorError(`Unknown contract method ${input.fn}`);
 
@@ -199,7 +201,7 @@ export async function prepare(input: {
     throw new ChainError(decode(error), input.fn);
   }
   if (tx.simulation && rpc.Api.isSimulationError(tx.simulation)) {
-    throw new ChainError(decode(tx.simulation.error), input.fn);
+    throw new ChainError(decodeSimulation(tx.simulation), input.fn);
   }
 
   const built = tx.built!.operations[0] as unknown as { func: xdr.HostFunction; auth?: xdr.SorobanAuthorizationEntry[] };
@@ -229,7 +231,7 @@ export async function prepare(input: {
   ).run(
     id,
     input.vaultId,
-    input.fn,
+    input.contractId ? input.method : input.fn,
     input.summary,
     JSON.stringify({ func: built.func.toXdr("base64"), auth: auth.map((a) => a.toXdr("base64")) } satisfies StoredOp),
     JSON.stringify(needs),
@@ -294,6 +296,16 @@ export async function addSignature(
   }
 }
 
+/** The caller's finished cash-outs, newest first (the hand-off is on-chain; the payout is simulated). */
+export function cashOutsOf(address: string): { summary: string; hash: string; url: string; createdAt: number }[] {
+  const rows = db
+    .prepare(
+      "SELECT summary, tx_hash, created_at FROM signing_requests WHERE created_by = ? AND method = 'cash_out' AND status = 'submitted' ORDER BY created_at DESC LIMIT 10",
+    )
+    .all(address) as { summary: string; tx_hash: string; created_at: number }[];
+  return rows.map((r) => ({ summary: r.summary, hash: r.tx_hash, url: txUrl(r.tx_hash), createdAt: r.created_at }));
+}
+
 /** Requests in a vault that still wait for `address` to sign. */
 export function pendingFor(vaultId: string, address: string): SigningRequest[] {
   const rows = db
@@ -335,7 +347,7 @@ async function submitOnce(op: xdr.Operation, method: string, vaultId: string): P
     .setTimeout(120)
     .build();
   const sim = await server.simulateTransaction(tx, undefined, "enforce");
-  if (rpc.Api.isSimulationError(sim)) throw new ChainError(decode(sim.error), method);
+  if (rpc.Api.isSimulationError(sim)) throw new ChainError(decodeSimulation(sim), method);
   tx = rpc.assembleTransaction(tx, sim).build();
   tx.sign(key);
 

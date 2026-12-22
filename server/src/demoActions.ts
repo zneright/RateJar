@@ -12,6 +12,7 @@ import { invoke, jarAddress, type InvokeResult } from "./chain.js";
 import { config } from "./config.js";
 import { CATEGORY_TO_CHAIN, isCategory } from "./receipts.js";
 import { loadKeypair } from "./signers.js";
+import { cashOutInput } from "./vaultCalls.js";
 import { invalidateSnapshot } from "./vaultState.js";
 
 export type DemoRole = "owner" | "family" | "cosigner";
@@ -115,6 +116,9 @@ const HANDLERS: Record<DemoRole, Record<string, Handler>> = {
         owner(),
       );
     },
+    // No emergency_freeze here: anyone could lock the shared demo family for everyone.
+    assign_pesos: (a) => invoke(vault(), "assign_pesos", { jar_id: u64(a.jarId, "jarId") }, owner()),
+    recover_usdc: () => invoke(vault(), "recover_usdc", {}, owner()),
     set_jar_recipient: (a) => {
       const recipient = String(a.recipient ?? "");
       if (!/^[GC][A-Z2-7]{55}$/.test(recipient)) throw new DemoActionError("recipient must be a G... or C... address");
@@ -122,6 +126,11 @@ const HANDLERS: Record<DemoRole, Record<string, Handler>> = {
     },
   },
   family: {
+    cash_out: (a) => {
+      const { amount } = cashOutInput(a);
+      if (!config.contracts.pesoToken || !config.fxPartner) throw new DemoActionError("Cash-out is not set up on this server");
+      return invoke(config.contracts.pesoToken, "transfer", { from: family().publicKey(), to: config.fxPartner, amount }, family());
+    },
     claim_from_jar: (a) =>
       invoke(vault(), "claim_from_jar", { jar_id: u64(a.jarId, "jarId"), amount: i128(a.amount, "amount") }, family()),
     record_receipt: (a) => {

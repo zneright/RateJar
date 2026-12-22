@@ -65,7 +65,7 @@ import {
   setName,
 } from "./households.js";
 import { RelayerError, forwardToRelayer } from "./relayer.js";
-import { SponsorError, addSignature, getRequest, pendingFor, prepare } from "./sponsor.js";
+import { SponsorError, addSignature, cashOutsOf, getRequest, pendingFor, prepare } from "./sponsor.js";
 import { VaultCallError, buildVaultCall } from "./vaultCalls.js";
 
 const HASH = /^[0-9a-f]{64}$/;
@@ -317,7 +317,9 @@ export function createApp() {
     const hash = hashParam(req);
     const txHash = String((req.body as Record<string, unknown>).txHash ?? "");
     if (!HASH.test(txHash)) throw new ReceiptError("txHash must be a transaction hash");
-    if (!getReceipt(hash)) return void res.status(404).json({ error: "Unknown receipt" });
+    const receipt = getReceipt(hash);
+    if (!receipt) return void res.status(404).json({ error: "Unknown receipt" });
+    requireMemberOf(req, res, receipt.vault_id ?? config.contracts.vault);
     setOnchainTx(hash, txHash);
     res.json(getReceipt(hash));
   });
@@ -436,9 +438,14 @@ export function createApp() {
     const address = res.locals.address as string;
     // Token balance is read live from the token contract; null when it can't be read
     // (e.g. a quick account with no TUSDC trustline yet).
-    const read = (token: string) => (token ? query<bigint>(token, "balance", { id: address }).then(String, () => null) : null);
+    const read = (token: string, untrusted: string | null = null) =>
+      token
+        ? query<bigint>(token, "balance", { id: address }).then(String, (error: unknown) =>
+            error instanceof ChainError && error.decoded.name === "TrustlineMissing" ? untrusted : null,
+          )
+        : null;
     // pesoBalance is null for a G... account with no TPHP trustline yet (it can't receive claims).
-    const [balance, pesoBalance] = await Promise.all([read(config.contracts.token), read(config.contracts.pesoToken)]);
+    const [balance, pesoBalance] = await Promise.all([read(config.contracts.token, "0"), read(config.contracts.pesoToken)]);
     res.json({ account: getAccount(address), households: householdsFor(address), balance, pesoBalance });
   });
 
@@ -511,10 +518,13 @@ export function createApp() {
       me,
       owner: snapshot?.vault.owner ?? "",
       cosigners: snapshot?.cosigners ?? [],
+      pesoToken: config.contracts.pesoToken,
+      cashOutPartner: config.fxPartner,
     });
     const twoSigners = call.fn === "approve_override" && Array.isArray(call.args.approvers) && call.args.approvers.length > 1;
     const prepared = await prepare({
       vaultId,
+      contractId: call.contractId,
       method,
       fn: call.fn,
       args: call.args,
@@ -565,13 +575,17 @@ export function createApp() {
     const me = res.locals.address as string;
     const body = req.body as Record<string, unknown>;
     const vaultId = String(body.vault ?? "");
-    if (vaultId === config.contracts.vault) throw new HouseholdError("The demo household's vault predates the post-quantum lock");
+    if (vaultId === config.contracts.vault) throw new HouseholdError("The demo family is shared, so its lock can't be turned on. Make your own family to try it");
     if (memberRole(vaultId, me) !== "ofw") throw new AuthError("Only the household's owner can set the post-quantum lock", 403);
     const snapshot = await vaultSnapshot(true, vaultId);
     if (!snapshot?.pqLock.supported) {
       throw new HouseholdError("This vault was deployed before the post-quantum lock existed; vaults can't be upgraded");
     }
     res.status(201).json(await createGuardian(vaultId, me, body.publicKey));
+  });
+
+  app.get("/api/cash-outs", requireSession, (_req, res) => {
+    res.json({ cashOuts: cashOutsOf(res.locals.address as string) });
   });
 
   app.get("/api/tx/pending", requireSession, (req, res) => {
@@ -611,6 +625,13 @@ export function createApp() {
 
   app.get("/api/demo/roles", requireDemo, (_req, res) => {
     res.json({ demoSigner: true, roles: demoRoleAddresses() });
+  });
+
+  /** Pesos the demo family member has claimed and not cashed out yet. */
+  app.get("/api/demo/wallet", requireDemo, async (_req, res) => {
+    const { family } = demoRoleAddresses();
+    const pesos = family && config.contracts.pesoToken ? await query<bigint>(config.contracts.pesoToken, "balance", { id: family }) : null;
+    res.json({ demoSigner: true, pesoBalance: pesos?.toString() ?? null });
   });
 
   /** Vault calls signed with server-held Demo Testnet Keys (badged in the UI). */

@@ -13,7 +13,7 @@ Fill in the `<…>` placeholders before submitting. Everything else is taken fro
 - Live app: https://rate-jar.vercel.app
 - Demo video: `<video URL>`
 - Repo: https://github.com/zneright/RateJar
-- Demo vault on Stellar Expert: https://stellar.expert/explorer/testnet/contract/CBQSLV76PKPIJYPFX3IXTRW3F5N526GIRVMVBMCVFLYX2AIO6XMVLDXR
+- Demo vault on Stellar Expert: https://stellar.expert/explorer/testnet/contract/CBZYHJ5CGWLY55DVBGENAABT56MIUPA3FXCLMUYXQYUWYLOQ3LXGRKXU
 
 ---
 
