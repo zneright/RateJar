@@ -51,6 +51,18 @@ All public addresses and WASM hashes are in [`deployments/testnet.json`](deploym
 | Jar payout changed with both signatures; the same change signed with a wrong ML-DSA key was refused on-chain | [`db28fc50…`](https://stellar.expert/explorer/testnet/tx/db28fc50098b45e58b3b6b0515b04f9f2c41955b0abbdd106d4b840e5e532b31) |
 | Lock turned off (needs the guardian too); payout changes go back to the owner alone | [`1c9d3f1d…`](https://stellar.expert/explorer/testnet/tx/1c9d3f1d6be38815e38550294a5cd91ac3aa70d5cf2f6216d08eb6bbc2cd779c) |
 
+**Peso-jar family run (2026-12-22), household vault [`CCRQYHYG…`](https://stellar.expert/explorer/testnet/contract/CCRQYHYGYNGTBCDS5YR7JFH4LYQXJISFPP24TXAFETZI5NRGA22GA7P2)** (the one recorded in the demo video):
+
+| What happened | Transaction |
+|---|---|
+| Household vault deployed for a new sender | [`eb3b65b6…`](https://stellar.expert/explorer/testnet/tx/eb3b65b6dea1d8ea590d45ed0df7f6ca2a2eb56c7cd4f093aee4338c949cbbc2) |
+| Tuition, Groceries and Emergency jars made | [`5babe10a…`](https://stellar.expert/explorer/testnet/tx/5babe10ac00762ebfb699cc9885c7d497892a4a54c693247ac18779850081f02), [`11dc1b60…`](https://stellar.expert/explorer/testnet/tx/11dc1b609b525af05f32c477f20039cfb66539e8a1450a46da0dab7e3ac28e8a), [`f64e6526…`](https://stellar.expert/explorer/testnet/tx/f64e65261ee64e0e1807397a41ccec6bcc5314aa86031573c8669e09d35cdf68) |
+| Tuition jar pointed at the daughter's own account | [`37286e69…`](https://stellar.expert/explorer/testnet/tx/37286e69224addc7c9452d4bc4589b51bf6099467993b3d45ad15868d3a5f7c9) |
+| $100 locked with a ₱64.80 target | [`180714c5…`](https://stellar.expert/explorer/testnet/tx/180714c58591078a0a6805929464797fbbe1a319caf768b6e6ea57033fc25b77) |
+| Target hit (simulated ₱64.85 relay quote) → swapped to ₱6,420.15 and split 50/35/15 into the jars | [`b7df2581…`](https://stellar.expert/explorer/testnet/tx/b7df2581cdcd35cb7fd29a3dea2c4a5d509ec8921bb80fee812af1c0d0ca1f2d) |
+| Daughter claims ₱3,000 from her Tuition jar, signed with her own key | [`094225c1…`](https://stellar.expert/explorer/testnet/tx/094225c17d58a2ba90510d79d770857be42ed7a10fe12bf8169c766cd1422873) |
+| Sender freezes the vault (lost-phone switch) | [`d01ad2ff…`](https://stellar.expert/explorer/testnet/tx/d01ad2ff010436d939859d3a3766f8cfa822329416be96b8fa1e9becaf9d4208) |
+
 A blocked action has no transaction, by design: the guard refuses it during simulation, and the app shows the decoded contract error (for example `RateOutOfBounds (#110)`).
 
 ---
