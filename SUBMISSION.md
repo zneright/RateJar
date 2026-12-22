@@ -94,4 +94,4 @@ Rust / soroban-sdk 30.0.0, stellar-cli 30.0.1, @stellar/stellar-sdk 17.4.0, smar
 
 ## Team
 
-`<names / handles>`
+Solo builder: **zneright** ([GitHub](https://github.com/zneright)). Contracts, server, web app, design and the demo video were all built by one person during the hackathon.
