@@ -244,3 +244,9 @@ Registry build verification (SEP-58) is still a work in progress, so a published
 - **Post-quantum lock.** Only the guardian's authorization is post-quantum. The transaction envelope, the fee payer and the owner's own account still sign with Ed25519, because Protocol 30 doesn't change network-level signatures. The ML-DSA-65 seed is kept in the owner's browser `localStorage`, like a quick account, and is lost if storage is cleared. Turning the lock off needs that key too, so losing it freezes payout changes for that household. Vaults aren't upgradable: the shared demo vault and households created before 2026-12-21 can't turn the lock on (the app says so). `pq_guardian` follows the Stellar docs' ML-DSA account example and is unaudited.
 - **Hosting.** On free tiers the API sleeps when idle (a GitHub Actions ping keeps it awake, so the first request after a gap can be slow), and the SQLite database is kept as snapshots in Supabase Storage every 30 seconds, so a hard crash can lose the last few seconds of writes. Snapshots hold the same non-personal metadata as the database; the bucket is private.
 - **Not audited.** The contracts have unit and integration tests, not a security audit.
+
+---
+
+## License
+
+[MIT](LICENSE)

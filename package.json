@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Target-rate padala vault on Stellar Protocol 30 Testnet",
-  "license": "Apache-2.0",
+  "license": "MIT",
   "engines": {
     "node": ">=22.12.0"
   },
